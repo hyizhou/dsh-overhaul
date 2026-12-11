@@ -1,0 +1,4 @@
+- insert:
+    - id: {{PLUGIN_ID}}
+      name: '@local/{{PLUGIN_NAME}}'
+      config: {}
