@@ -1,14 +1,16 @@
 /**
  * Skill Manager — Host side
  *
- * Registers:
- *   1. A model-facing tool `skill_manager` (list / add / delete / import)
- *   2. HTTP routes on ctx.webServer for the Client UI:
+ * Registers HTTP routes on ctx.webServer for the Client UI only.
+ * This plugin intentionally does NOT register any model-facing tool:
+ * a broken tool schema here would be injected into every LLM API request.
  *      GET  /skill-manager/list
  *      POST /skill-manager/add          — manual create (always DSH dir)
  *      POST /skill-manager/delete
- *      POST /skill-manager/import-zip   — import from zip file
- *      POST /skill-manager/import-git   — import from git repo/subdir
+ *      POST /skill-manager/scan-zip     — find skills in a zip without importing
+ *      POST /skill-manager/confirm-zip  — actually import from zip
+ *      POST /skill-manager/scan-git     — find skills in a git repo without importing
+ *      POST /skill-manager/confirm-git  — actually import from git repo/subdir
  */
 
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, rmSync, readFile } from 'node:fs';
@@ -24,7 +26,8 @@ function getDshSkillsDir() {
 }
 
 function getAgentSkillsDir() {
-  return join(homedir(), '.agent', 'skills');
+  const agentsHome = process.env.DSH_AGENTS_HOME || join(homedir(), '.agents');
+  return join(agentsHome, 'skills');
 }
 
 const SKILL_DIRS = {
@@ -539,93 +542,4 @@ export function apply(ctx) {
     return () => { offList(); offAdd(); offDelete(); offScanZip(); offConfirmZip(); offScanGit(); offConfirmGit(); };
   });
 
-  // ── Model-facing tool ──────────────────────────────────────────
-
-  ctx.effect(() => {
-    const offTool = ctx.tools.register({
-      name: 'skill_manager',
-      description: 'Manage skills: list, add, delete, or import skills. Add and import always write to the DSH skills directory.',
-      parameters: {
-        action: {
-          type: 'string',
-          required: true,
-          enum: ['list', 'add', 'delete', 'scan-zip', 'confirm-zip', 'scan-git', 'confirm-git'],
-          description: 'Action: list, add, delete, scan (find skills in zip/git without importing), or confirm (actually import after scan).',
-        },
-        directory: {
-          type: 'string',
-          enum: ['dsh', 'agent'],
-          description: 'Which skill directory to read or delete from (add/import always write to dsh).',
-        },
-        name: { type: 'string', description: 'Skill name in kebab-case (for add/delete).' },
-        description: { type: 'string', description: 'Short description of the skill (for add).' },
-        body: { type: 'string', description: 'Markdown body content of the skill (for add).' },
-        zipBase64: { type: 'string', description: 'Base64-encoded zip file content (for scan-zip/confirm-zip).' },
-        zipFilename: { type: 'string', description: 'Original filename of the zip (for scan-zip/confirm-zip).' },
-        gitUrl: { type: 'string', description: 'Git repository URL (for scan-git/confirm-git).' },
-        gitSubdir: { type: 'string', description: 'Subdirectory within the repo to import from (for scan-git/confirm-git).' },
-      },
-      output: {
-        schema: {
-          type: 'object',
-          properties: {
-            ok: { type: 'boolean' },
-            skills: { type: 'array', items: { type: 'object' } },
-            name: { type: 'string' },
-            directory: { type: 'string' },
-            imported: { type: 'number' },
-            skipped: { type: 'number' },
-            results: { type: 'array', items: { type: 'object' } },
-            error: { type: 'string' },
-          },
-        },
-        render: (_args, value) => {
-          if (value.action === 'list') {
-            const lines = value.skills.map(s => `- ${s.name}: ${s.description}`);
-            return [{ type: 'text', text: `Skills (${value.skills.length}):\n${lines.join('\n')}` }];
-          }
-          if (value.action === 'scan-zip' || value.action === 'scan-git') {
-            const lines = value.skills.map(s => s.willSkip ? `- ${s.name} (SKIP: ${s.reason})` : `- ${s.name}`);
-            return [{ type: 'text', text: `Found ${value.skills.length} skill(s):\n${lines.join('\n')}` }];
-          }
-          if (value.action === 'confirm-zip' || value.action === 'confirm-git') {
-            return [{ type: 'text', text: `Imported ${value.imported} skill(s), skipped ${value.skipped}.` }];
-          }
-          return [{ type: 'text', text: value.ok ? `Skill "${value.name}" ${value.action}ed successfully.` : `Error: ${value.error}` }];
-        },
-      },
-      async execute(args) {
-        if (args.action === 'list') {
-          return { ok: true, action: 'list', skills: listAllSkills() };
-        }
-        if (args.action === 'add') {
-          const result = addSkill(args.name, args.description, args.body);
-          return { ok: true, action: 'add', ...result };
-        }
-        if (args.action === 'delete') {
-          const result = deleteSkill(args.directory || 'dsh', args.name);
-          return { ok: true, action: 'delete', ...result };
-        }
-        if (args.action === 'scan-zip') {
-          const result = scanZip(args.zipBase64, args.zipFilename);
-          return { ok: true, action: 'scan-zip', ...result };
-        }
-        if (args.action === 'confirm-zip') {
-          const result = confirmImportZip(args.zipBase64, args.zipFilename);
-          return { ok: true, action: 'confirm-zip', ...result };
-        }
-        if (args.action === 'scan-git') {
-          const result = scanGit(args.gitUrl, args.gitSubdir);
-          return { ok: true, action: 'scan-git', ...result };
-        }
-        if (args.action === 'confirm-git') {
-          const result = confirmImportGit(args.gitUrl, args.gitSubdir);
-          return { ok: true, action: 'confirm-git', ...result };
-        }
-        return { ok: false, error: 'Unknown action' };
-      },
-    });
-
-    return offTool;
-  });
 }
