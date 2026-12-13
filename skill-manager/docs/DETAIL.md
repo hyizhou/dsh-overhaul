@@ -4,7 +4,7 @@ A multi-function plugin for DeepSeek Harness. Currently includes:
 
 ## Skill Manager
 
-Manage skills across the two directories DSH scans: `<DSH_HOME>/skills` and `~/.agent/skills`.
+Manage skills across the two directories DSH scans: `<DSH_HOME>/skills` and `~/.agents/skills`.
 
 ### Features
 
