@@ -1,8 +1,0 @@
-- insert:
-    - id: dsh-float-monitor
-      name: '@local/dsh-float-monitor'
-      config:
-        sampleIntervalMs: 2000
-        historyPoints: 90
-        showDisk: true
-        showNetwork: true

@@ -1,8 +1,0 @@
-- insert:
-    - id: {{PLUGIN_ID}}
-      name: '@deepseek-ai/dsh-mcp-client'
-      config:
-        serverName: {{MCP_SERVER_NAME}}
-        transport: streamable-http
-        url: {{MCP_SERVER_URL}}
-        failOnStartupError: true

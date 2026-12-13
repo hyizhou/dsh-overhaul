@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "Skill Manager",
-    "description": "Manage skills: list, add, and delete skills from the DSH and agent skill directories.",
-    "detail": "docs/DETAIL.md"
-  }
-}

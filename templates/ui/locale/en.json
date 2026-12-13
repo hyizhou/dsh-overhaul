@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "{{PLUGIN_TITLE}}",
-    "description": "{{PLUGIN_DESCRIPTION}}",
-    "detail": "docs/DETAIL.md"
-  }
-}

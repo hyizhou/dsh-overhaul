@@ -1,4 +1,0 @@
-- insert:
-    - id: skill-manager
-      name: '@local/skill-manager'
-      config: {}

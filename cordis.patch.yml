@@ -1,0 +1,19 @@
+# dsh_oh —— 单插件多功能点：每个功能点一行组件，在插件详情页
+# 「包含的组件」中各自拥有独立开关（也可在下方 config 中改参数）。
+- insert:
+    - id: dsh-oh-skill-manager
+      name: '@local/dsh-oh/skill-manager'
+      config: {}
+    - id: dsh-oh-float-monitor
+      name: '@local/dsh-oh/float-monitor'
+      config:
+        sampleIntervalMs: 2000
+        historyPoints: 90
+        showDisk: true
+        showNetwork: true
+    - id: dsh-oh-girlfriend
+      name: '@local/dsh-oh/girlfriend'
+      config:
+        deny:
+          - mcp__webSearch__load_tools
+          - mcp__webReader__load_tools

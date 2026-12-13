@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "技能管理器",
-    "description": "管理技能：列出、添加和删除 DSH 及 agent 目录下的技能。",
-    "detail": "docs/DETAIL.md"
-  }
-}

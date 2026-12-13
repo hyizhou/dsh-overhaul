@@ -1,30 +1,29 @@
 #!/usr/bin/env node
 /**
- * validate.js — Validate a DSH plugin bundle before installation.
+ * validate.js — 校验 dsh_oh 插件包（本目录）安装前的完整性。
  *
  * Usage:
- *   node scripts/validate.js <plugin-directory>
+ *   node scripts/validate.js [plugin-directory]   # 缺省为本脚本所在项目根
  *
- * Checks:
- *   1. package.json is valid JSON with required fields
- *   2. cordis.patch.yml exists and has the insert structure
- *   3. locale/en.json and locale/zh.json are valid JSON with meta fields
- *   4. icon.svg exists and is a valid SVG
- *   5. docs/DETAIL.md exists
- *   6. index.js has valid JS syntax (Host/UI bundles)
- *   7. client.js has valid JS syntax (UI bundles)
- *   8. files field in package.json matches actual files on disk
- *   9. exports field matches actual exports
- *  10. No leftover {{PLACEHOLDER}} tokens in any file
+ * 检查项：
+ *   1. package.json 必填字段 / exports / files / engines.dsh
+ *   2. cordis.patch.yml 三行功能组件（dsh-oh-skill-manager / dsh-oh-float-monitor / dsh-oh-girlfriend）
+ *   3. locale/en.json、locale/zh.json 及各功能点 locale 的 meta 字段
+ *   4. 包图标与各功能点图标有效且 ≤ 256 KiB
+ *   5. docs/DETAIL.md 存在（meta.detail 指向）
+ *   6. 全部 JS 文件语法检查（node --check，ESM 以 .mjs 校验）
+ *   7. 三个功能点文件齐备；client.js 模块 id 与包名一致
+ *   8. 无遗留 {{PLACEHOLDER}} 占位符
  */
 
-import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, mkdtempSync, copyFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-
-// ── helpers ──────────────────────────────────────────────────────────
+const dir = resolve(process.argv[2] ?? join(__dirname, '..'));
 
 let errors = 0;
 let warnings = 0;
@@ -42,40 +41,6 @@ function readJSON(path) {
   }
 }
 
-function checkJSyntax(path) {
-  if (!existsSync(path)) return;
-  const src = readFileSync(path, 'utf-8');
-  try {
-    // Use the Function constructor as a lightweight syntax check.
-    // This won't catch all issues but catches syntax errors.
-    new Function(src);
-    ok(`JS syntax valid: ${path}`);
-  } catch (e) {
-    // ESM modules use export/import which Function() can't parse.
-    // Fall back to a regex-based check for common syntax issues.
-    if (e instanceof SyntaxError) {
-      // Check for obvious issues
-      const issues = [];
-      if (src.includes('export function') && !src.includes('function')) {
-        issues.push('export without function body');
-      }
-      // Try dynamic import as a more thorough check
-      try {
-        import('data:text/javascript,' + encodeURIComponent(src));
-      } catch (e2) {
-        if (e2 instanceof SyntaxError) {
-          fail(`JS syntax error in ${path}: ${e2.message}`);
-          return;
-        }
-        // Non-syntax errors (e.g. missing modules) are OK for validation
-      }
-      ok(`JS syntax valid (dynamic import check): ${path}`);
-    } else {
-      ok(`JS syntax valid: ${path}`);
-    }
-  }
-}
-
 function checkNoPlaceholders(path, content) {
   const matches = content.match(/\{\{[^}]+\}\}/g);
   if (matches) {
@@ -83,229 +48,178 @@ function checkNoPlaceholders(path, content) {
   }
 }
 
-function walkDir(dir, base = dir) {
-  const results = [];
-  if (!existsSync(dir)) return results;
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) {
-      results.push(...walkDir(full, base));
-    } else {
-      results.push(full);
-    }
+/** 语法检查：ESM 复制为 .mjs、脚本复制为 .cjs 后交给 node --check。 */
+function checkSyntax(path, kind) {
+  const tempDir = mkdtempSync(join(tmpdir(), 'dsh-oh-check-'));
+  const tempFile = join(tempDir, kind === 'esm' ? 'check.mjs' : 'check.cjs');
+  copyFileSync(path, tempFile);
+  const result = spawnSync(process.execPath, ['--check', tempFile], { encoding: 'utf-8' });
+  if (result.status !== 0) {
+    fail(`JS syntax error in ${path}:\n${(result.stderr || '').trim()}`);
+  } else {
+    ok(`JS syntax valid (${kind}): ${path.replace(dir + '/', '')}`);
   }
-  return results;
 }
 
-// ── main ─────────────────────────────────────────────────────────────
+console.log(`\nValidating dsh_oh bundle: ${dir}\n`);
 
-const pluginDir = process.argv[2];
-if (!pluginDir) {
-  console.error('Usage: node scripts/validate.js <plugin-directory>');
-  process.exit(1);
-}
-
-const dir = resolve(pluginDir);
-console.log(`\nValidating plugin: ${dir}\n`);
-
-// 1. package.json
+// ── 1. package.json ────────────────────────────────────────────────
 console.log('── package.json ──');
 const pkgPath = join(dir, 'package.json');
-if (!existsSync(pkgPath)) {
-  fail('package.json not found');
-} else {
-  const pkg = readJSON(pkgPath);
-  if (pkg) {
-    if (!pkg.name)            fail('package.json: missing "name"');
-    else                       ok(`name: ${pkg.name}`);
+const pkg = existsSync(pkgPath) ? readJSON(pkgPath) : null;
+if (!pkg) fail('package.json missing or invalid');
 
-    if (!pkg.version)         fail('package.json: missing "version"');
-    else                       ok(`version: ${pkg.version}`);
-
-    if (!pkg.private)         warn('package.json: "private" not set (recommended for local bundles)');
-    else                       ok('private: true');
-
-    if (pkg.type !== 'module') warn('package.json: "type" should be "module"');
-    else                       ok('type: module');
-
-    if (!pkg.dsh || !pkg.dsh.bundle || !pkg.dsh.bundle.patch) {
-      fail('package.json: missing "dsh.bundle.patch"');
-    } else {
-      ok(`dsh.bundle.patch: ${pkg.dsh.bundle.patch}`);
-    }
-
-    // Check exports
-    if (pkg.exports) {
-      ok('exports field present');
-      if (pkg.exports['.']) {
-        const exportPath = join(dir, pkg.exports['.']);
-        if (!existsSync(exportPath)) {
-          fail(`exports["."] points to missing file: ${pkg.exports['.']}`);
-        } else {
-          ok(`exports["."] → ${pkg.exports['.']}`);
-        }
-      }
-      if (pkg.exports['./locale/*.json']) {
-        ok('exports["./locale/*.json"] present');
-      }
-      if (pkg.exports['./icon']) {
-        const iconPath = join(dir, pkg.exports['./icon']);
-        if (!existsSync(iconPath)) {
-          fail(`exports["./icon"] points to missing file: ${pkg.exports['./icon']}`);
-        } else {
-          ok(`exports["./icon"] → ${pkg.exports['./icon']}`);
-        }
-      }
-      if (pkg.exports['./client']) {
-        const clientPath = join(dir, pkg.exports['./client']);
-        if (!existsSync(clientPath)) {
-          fail(`exports["./client"] points to missing file: ${pkg.exports['./client']}`);
-        } else {
-          ok(`exports["./client"] → ${pkg.exports['./client']}`);
-        }
-      }
-    } else {
-      warn('package.json: no exports field');
-    }
-
-    // Check files field
-    if (pkg.files) {
-      ok(`files field lists ${pkg.files.length} entries`);
-      // Verify key files are listed
-      const requiredInFiles = ['cordis.patch.yml'];
-      if (pkg.exports['.']) requiredInFiles.push(pkg.exports['.']);
-      if (pkg.exports['./client']) requiredInFiles.push(pkg.exports['./client']);
-      if (pkg.exports['./icon']) requiredInFiles.push(pkg.exports['./icon']);
-      for (const req of requiredInFiles) {
-        if (!pkg.files.some(f => f === req || f === req.replace('./', ''))) {
-          warn(`files field: "${req}" not listed (may still work for local installs)`);
-        }
-      }
-    } else {
-      warn('package.json: no files field');
-    }
-
-    // Check for placeholders
-    checkNoPlaceholders(pkgPath, JSON.stringify(pkg));
+if (pkg) {
+  if (!pkg.name) fail('missing "name"'); else ok(`name: ${pkg.name}`);
+  if (!pkg.version) fail('missing "version"'); else ok(`version: ${pkg.version}`);
+  if (!pkg.private) warn('"private" not set (recommended for local bundles)'); else ok('private: true');
+  if (pkg.type !== 'module') warn('"type" should be "module"'); else ok('type: module');
+  if (!pkg.engines || typeof pkg.engines.dsh !== 'string') {
+    warn('no engines.dsh range (loads on any DSH version)');
+  } else {
+    ok(`engines.dsh: ${pkg.engines.dsh}`);
   }
+  if (!pkg.dsh?.bundle?.patch) fail('missing "dsh.bundle.patch"');
+  else ok(`dsh.bundle.patch: ${pkg.dsh.bundle.patch}`);
+
+  const exports = pkg.exports ?? {};
+  for (const key of [
+    '.',
+    './skill-manager',
+    './skill-manager/locale/*.json',
+    './skill-manager/icon',
+    './float-monitor',
+    './float-monitor/locale/*.json',
+    './float-monitor/icon',
+    './girlfriend',
+    './girlfriend/locale/*.json',
+    './girlfriend/icon',
+    './girlfriend-restrict',
+    './client',
+    './icon',
+  ]) {
+    if (key.endsWith('*.json')) {
+      if (!exports[key]) fail(`exports["${key}"] missing`);
+      else ok(`exports["${key}"] present`);
+      continue;
+    }
+    const target = exports[key];
+    if (!target) { fail(`exports["${key}"] missing`); continue; }
+    const file = join(dir, target);
+    if (!existsSync(file)) fail(`exports["${key}"] → missing file: ${target}`);
+    else ok(`exports["${key}"] → ${target}`);
+  }
+  if (!exports['./locale/*.json']) fail('exports["./locale/*.json"] missing');
+  else ok('exports["./locale/*.json"] present');
+
+  const files = pkg.files ?? [];
+  for (const req of ['index.js', 'client.js', 'features', 'cordis.patch.yml', 'locale/*.json', 'docs', 'icon.svg']) {
+    if (!files.includes(req)) warn(`files: "${req}" not listed`);
+  }
+  if (files.length > 0) ok(`files lists ${files.length} entries`);
+
+  checkNoPlaceholders(pkgPath, JSON.stringify(pkg));
 }
 
-// 2. cordis.patch.yml
+// ── 2. cordis.patch.yml ────────────────────────────────────────────
 console.log('\n── cordis.patch.yml ──');
 const patchPath = join(dir, 'cordis.patch.yml');
 if (!existsSync(patchPath)) {
   fail('cordis.patch.yml not found');
 } else {
   const patch = readFileSync(patchPath, 'utf-8');
-  if (patch.includes('- insert:')) {
-    ok('has "- insert:" directive');
-  } else {
-    fail('missing "- insert:" directive');
+  if (!patch.includes('- insert:')) fail('missing "- insert:" directive');
+  else ok('has "- insert:" directive');
+  for (const row of ['dsh-oh-skill-manager', 'dsh-oh-float-monitor', 'dsh-oh-girlfriend']) {
+    if (!patch.includes(`id: ${row}`)) fail(`missing component row "id: ${row}"`);
+    else ok(`component row: ${row}`);
   }
-  if (patch.includes('id:')) {
-    ok('has plugin "id"');
-  } else {
-    fail('missing plugin "id"');
-  }
-  if (patch.includes('name:')) {
-    ok('has plugin "name"');
-  } else {
-    fail('missing plugin "name"');
-  }
+  if (pkg && !patch.includes(`name: '@local/dsh-oh/`)) fail('rows do not reference @local/dsh-oh/* subpath plugins');
+  else if (pkg) ok('rows reference subpath plugins of the package');
   checkNoPlaceholders(patchPath, patch);
 }
 
-// 3. locale files
+// ── 3. locale ──────────────────────────────────────────────────────
 console.log('\n── locale ──');
-for (const lang of ['en', 'zh']) {
-  const localePath = join(dir, 'locale', `${lang}.json`);
-  if (!existsSync(localePath)) {
-    fail(`locale/${lang}.json not found`);
+const localeFiles = [
+  join(dir, 'locale', 'en.json'),
+  join(dir, 'locale', 'zh.json'),
+  join(dir, 'features', 'skill-manager', 'locale', 'en.json'),
+  join(dir, 'features', 'skill-manager', 'locale', 'zh.json'),
+  join(dir, 'features', 'float-monitor', 'locale', 'en.json'),
+  join(dir, 'features', 'float-monitor', 'locale', 'zh.json'),
+  join(dir, 'features', 'girlfriend', 'locale', 'en.json'),
+  join(dir, 'features', 'girlfriend', 'locale', 'zh.json'),
+];
+for (const localePath of localeFiles) {
+  const label = localePath.replace(dir + '/', '');
+  if (!existsSync(localePath)) { fail(`${label} not found`); continue; }
+  const locale = readJSON(localePath);
+  if (!locale) continue;
+  if (!locale.meta?.title) fail(`${label}: missing meta.title`);
+  else ok(`${label}: meta.title = ${locale.meta.title}`);
+  if (!locale.meta?.description) fail(`${label}: missing meta.description`);
+  else ok(`${label}: meta.description present`);
+  if (locale.meta?.detail && !existsSync(join(dir, locale.meta.detail))) {
+    fail(`${label}: meta.detail → missing file: ${locale.meta.detail}`);
+  }
+  checkNoPlaceholders(localePath, JSON.stringify(locale));
+}
+
+// ── 4. icons（包根 + 各功能点）────────────────────────────────────
+console.log('\n── icons ──');
+for (const iconPath of [
+  join(dir, 'icon.svg'),
+  join(dir, 'features', 'skill-manager', 'icon.svg'),
+  join(dir, 'features', 'float-monitor', 'icon.svg'),
+  join(dir, 'features', 'girlfriend', 'icon.svg'),
+]) {
+  if (!existsSync(iconPath)) {
+    warn(`${iconPath.replace(dir + '/', '')} not found (default artwork would be used)`);
     continue;
   }
-  const locale = readJSON(localePath);
-  if (locale) {
-    if (locale.meta && locale.meta.title) {
-      ok(`locale/${lang}.json: meta.title present`);
-    } else {
-      fail(`locale/${lang}.json: missing meta.title`);
-    }
-    if (locale.meta && locale.meta.description) {
-      ok(`locale/${lang}.json: meta.description present`);
-    } else {
-      fail(`locale/${lang}.json: missing meta.description`);
-    }
-    if (locale.meta && locale.meta.detail) {
-      ok(`locale/${lang}.json: meta.detail → ${locale.meta.detail}`);
-      const detailPath = join(dir, locale.meta.detail);
-      if (!existsSync(detailPath)) {
-        fail(`meta.detail points to missing file: ${locale.meta.detail}`);
-      }
-    } else {
-      warn(`locale/${lang}.json: no meta.detail (README fallback)`);
-    }
-    checkNoPlaceholders(localePath, JSON.stringify(locale));
-  }
-}
-
-// 4. icon
-console.log('\n── icon ──');
-const iconPath = join(dir, 'icon.svg');
-if (!existsSync(iconPath)) {
-  warn('icon.svg not found (using default artwork)');
-} else {
   const icon = readFileSync(iconPath, 'utf-8');
-  if (icon.includes('<svg')) {
-    ok('icon.svg is valid SVG');
-  } else {
-    fail('icon.svg does not contain <svg> tag');
-  }
-  const iconSize = statSync(iconPath).size;
-  if (iconSize > 256 * 1024) {
-    fail(`icon.svg exceeds 256 KiB limit (${(iconSize / 1024).toFixed(1)} KiB)`);
-  } else {
-    ok(`icon.svg size: ${(iconSize / 1024).toFixed(1)} KiB`);
-  }
+  if (!icon.includes('<svg')) fail(`${iconPath} does not contain <svg> tag`);
+  else ok(`${iconPath.replace(dir + '/', '')} is valid SVG`);
+  const size = statSync(iconPath).size;
+  if (size > 256 * 1024) fail(`${iconPath} exceeds 256 KiB (${(size / 1024).toFixed(1)} KiB)`);
+  else ok(`${iconPath.replace(dir + '/', '')} size: ${(size / 1024).toFixed(1)} KiB`);
 }
 
-// 5. docs/DETAIL.md
+// ── 5. docs ────────────────────────────────────────────────────────
 console.log('\n── docs ──');
 const detailPath = join(dir, 'docs', 'DETAIL.md');
-if (!existsSync(detailPath)) {
-  warn('docs/DETAIL.md not found (README will be used as detail)');
-} else {
+if (!existsSync(detailPath)) warn('docs/DETAIL.md not found');
+else {
   ok('docs/DETAIL.md exists');
-  const detail = readFileSync(detailPath, 'utf-8');
-  checkNoPlaceholders(detailPath, detail);
+  checkNoPlaceholders(detailPath, readFileSync(detailPath, 'utf-8'));
 }
 
-// 6. JS files
+// ── 6. JavaScript syntax ───────────────────────────────────────────
 console.log('\n── JavaScript ──');
-const indexPath = join(dir, 'index.js');
-if (existsSync(indexPath)) {
-  checkJSyntax(indexPath);
-  checkNoPlaceholders(indexPath, readFileSync(indexPath, 'utf-8'));
-} else {
-  warn('index.js not found (MCP bundles may not need it)');
-}
+checkSyntax(join(dir, 'index.js'), 'esm');
+checkSyntax(join(dir, 'client.js'), 'script');
+checkSyntax(join(dir, 'features', 'skill-manager', 'host.js'), 'esm');
+checkSyntax(join(dir, 'features', 'float-monitor', 'host.js'), 'esm');
+checkSyntax(join(dir, 'features', 'girlfriend', 'preset.js'), 'esm');
+checkSyntax(join(dir, 'features', 'girlfriend', 'restrict.js'), 'esm');
 
+// ── 7. client module id ────────────────────────────────────────────
 const clientPath = join(dir, 'client.js');
-if (existsSync(clientPath)) {
-  checkJSyntax(clientPath);
-  checkNoPlaceholders(clientPath, readFileSync(clientPath, 'utf-8'));
-} else {
-  // Only warn for UI bundles (those with client export)
-  const pkg = readJSON(pkgPath);
-  if (pkg && pkg.exports && pkg.exports['./client']) {
-    warn('client.js not found but exports["./client"] is declared');
+if (pkg && existsSync(clientPath)) {
+  const client = readFileSync(clientPath, 'utf-8');
+  const match = client.match(/id:\s*'([^']+)'/);
+  if (!match || match[1] !== pkg.name) {
+    fail(`client.js module id ${match ? `'${match[1]}'` : '(missing)'} does not match package name '${pkg.name}'`);
+  } else {
+    ok(`client.js module id matches package name`);
   }
 }
 
-// ── summary ──────────────────────────────────────────────────────────
-
+// ── summary ────────────────────────────────────────────────────────
 console.log('\n── Summary ──');
 if (errors === 0 && warnings === 0) {
-  console.log(`\x1b[32m✓ All checks passed.\x1b[0m\n`);
+  console.log('\x1b[32m✓ All checks passed.\x1b[0m\n');
   process.exit(0);
 } else if (errors === 0) {
   console.log(`\x1b[33m✓ Passed with ${warnings} warning(s).\x1b[0m\n`);

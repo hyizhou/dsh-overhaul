@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "dsh_oh 工具箱",
+    "description": "DeepSeek Harness 增强工具箱：技能管理器面板、浮窗资源监控、Girlfriend 纯聊天预设。三个功能点均可在插件配置中独立开关。",
+    "detail": "docs/DETAIL.md"
+  }
+}

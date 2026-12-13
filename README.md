@@ -1,226 +1,96 @@
-# DSH Plugin Development Framework
+# dsh_oh — DeepSeek Harness 增强工具箱
 
-A reusable scaffold for building DeepSeek Harness (DSH) plugin bundles.
+本目录（`/workspace/Plugin/dsh_oh`）**就是插件项目本身**：单个 DSH 插件包 `@local/dsh-oh`（插件名 `dsh_oh`）。内部包含多个功能点，**每个功能点是一个独立组件行**，在插件详情页「包含的组件」里各占一行、各有自己的开关：
 
-## Quick Start
+| 组件行 | 子路径插件 | 功能 | 来源 |
+| --- | --- | --- | --- |
+| `dsh-oh-skill-manager` | `@local/dsh-oh/skill-manager` | 技能管理器（技能面板 UI + HTTP 路由） | 原 `@local/skill-manager` |
+| `dsh-oh-float-monitor` | `@local/dsh-oh/float-monitor` | 浮窗资源监控（采样路由 + 胶囊浮窗 UI） | 原 `@local/dsh-float-monitor` |
+| `dsh-oh-girlfriend` | `@local/dsh-oh/girlfriend` | Girlfriend 纯聊天预设（agentPresets 注册 + 工具屏蔽） | 原 `@local/dsh-girlfriend-preset` |
 
-### 1. Choose a template
+功能说明与配置项见 [docs/DETAIL.md](docs/DETAIL.md)。
 
-| Template | Use case | Files |
-|----------|----------|-------|
-| `templates/host/` | Tools, system-prompt, event listeners — no UI | package.json, cordis.patch.yml, index.js, locale/, icon.svg, docs/ |
-| `templates/ui/` | Browser UI components rendered in slots | All host files + client.js |
-| `templates/mcp/` | Connect an external MCP server | package.json, cordis.patch.yml, locale/, icon.svg, docs/ |
-
-### 2. Copy and customize
+## 安装 / 更新
 
 ```bash
-# Example: create a new Host-only plugin
-cp -r templates/host/ my-plugin/
-cd my-plugin
+# 安装前校验
+node scripts/validate.js
 
-# Replace placeholders:
-#   {{PLUGIN_NAME}}       → your-plugin-name
-#   {{PLUGIN_ID}}         → your-plugin-id
-#   {{PLUGIN_TITLE}}      → Plugin Title (English)
-#   {{PLUGIN_DESCRIPTION}} → Plugin description (English)
-#   {{PLUGIN_TITLE_ZH}}   → 插件标题 (中文)
-#   {{PLUGIN_DESCRIPTION_ZH}} → 插件描述 (中文)
-#   {{MCP_SERVER_NAME}}   → server name (MCP only)
-#   {{MCP_SERVER_URL}}    → server URL (MCP only)
+# 通过 plugin_manager 工具安装（target 为本目录绝对路径）：
+#   action: install_bundle, target: /workspace/Plugin/dsh_oh
+# 或在 DSH Web GUI：插件 → 添加插件 → 选择本目录。
 ```
 
-### 3. Validate
+本地目录安装以链接方式挂载本目录：修改文件后对任一组件行重新启用（`set_plugin` `enabled: true`，即使已启用也会触发重组）即可重载 Host 代码；Client 代码经 Client HMR 推送到已打开的页面。
 
-```bash
-node scripts/validate.js my-plugin/
-```
+## 开关功能点（组件粒度）
 
-Fix any errors before installing.
+三种方式，任选其一：
 
-### 4. Install
+1. **插件详情页（推荐）**：打开 `dsh_oh 工具箱` 详情 → 「包含的组件」→ 按行开关。每行一个功能点，互不影响。
+2. **`plugin_manager` 工具**：`set_plugin` 传入行 id（如 `dsh-oh-float-monitor`）与 `enabled`。
+3. **cordis.patch.yml**：在用户补丁层覆盖对应行的 `disabled` 或 `config`。
 
-```bash
-# Via plugin_manager tool:
-# action: install_bundle, target: <absolute path to my-plugin/>
-```
+Client 侧 UI 会自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由，路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Girlfriend 为纯 Host 侧预设，无需探测）。
 
-Or in the DSH Web GUI: **Plugins** → **Add plugin** → select the directory.
+## 各组件配置（cordis.patch.yml 对应行的 config）
 
-### 5. Verify
+`dsh-oh-float-monitor` 行：
 
-After installation:
-- Check the plugin row appears in **Plugins** with the correct title and icon
-- Open a new session and exercise the plugin's capability
-- For UI plugins, verify the component renders in the correct slot
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `sampleIntervalMs` | `2000` | Host 采样间隔（毫秒，≥500） |
+| `historyPoints` | `90` | 浮窗 CPU 历史曲线保留点数（8–720） |
+| `showDisk` | `true` | 快照是否包含磁盘用量 |
+| `showNetwork` | `true` | 快照是否包含网络吞吐 |
 
-## File Reference
+`dsh-oh-girlfriend` 行：
 
-### package.json
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `deny` | MCP 加载器工具 | Girlfriend 预设内屏蔽的工具名列表 |
 
-```jsonc
-{
-  "name": "@local/my-plugin",          // unique package name
-  "version": "1.0.0",
-  "private": true,                      // local bundles should be private
-  "type": "module",                     // required for ESM
-  "exports": {                          // what the bundle exposes
-    ".": "./index.js",                  // Host entry (Host/UI bundles)
-    "./client": "./client.js",          // Client entry (UI bundles only)
-    "./locale/*.json": "./locale/*.json", // locale resources
-    "./icon": "./icon.svg"              // plugin icon
-  },
-  "files": [                            // files included in the bundle
-    "index.js",
-    "client.js",                        // omit for Host-only bundles
-    "cordis.patch.yml",
-    "locale/*.json",
-    "docs",
-    "icon.svg"
-  ],
-  "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
-    "client": {                         // UI bundles only
-      "platform": "web",
-      "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
-    }
-  }
-}
-```
+`dsh-oh-skill-manager` 行：无配置项。
 
-### cordis.patch.yml
-
-```yaml
-- insert:
-    - id: my-plugin          # unique row id in the Loader
-      name: '@local/my-plugin'  // must match package.json "name"
-      config: {}             // user-overridable config (validated by Config schema)
-```
-
-### index.js (Host entry)
-
-```js
-export const Config = {
-  // optionName: { type: 'string', default: 'value', description: '...' }
-};
-
-export const inject = [];  // services this plugin requires
-
-export function apply(ctx, config) {
-  // Register effects with ctx.effect() for automatic cleanup
-  ctx.effect(() => {
-    const off = ctx.on('some/event', handler);
-    return off;
-  });
-  return () => {};  // optional cleanup
-}
-```
-
-### client.js (UI entry)
-
-```js
-window.__ModuleLoader__.load({
-  id: '@local/my-plugin',
-  factory(require) {
-    const React = require('react');
-    const h = React.createElement;
-
-    function PluginComponent(props) {
-      return h('div', { /* ... */ }, 'content');
-    }
-
-    return {
-      inject: ['slots'],
-      apply(ctx) {
-        ctx.slots.inject('slot.name', () =>
-          ctx.slots.register({
-            name: 'slot.name',
-            id: 'my-plugin',
-            order: 5,
-          }, PluginComponent)
-        );
-      },
-    };
-  },
-});
-```
-
-### locale/en.json & locale/zh.json
-
-```json
-{
-  "meta": {
-    "title": "Plugin Title",
-    "description": "What this plugin does.",
-    "detail": "docs/DETAIL.md"
-  }
-}
-```
-
-### icon.svg
-
-- Must be SVG, PNG, JPEG, or WebP
-- Maximum 256 KiB
-- Must stay inside the package directory
-
-### docs/DETAIL.md
-
-Markdown document shown in the Plugin Manager detail page.
-
-## Best Practices
-
-- **Use the weakest extension point that suffices** — from weakest to strongest:
-  `ctx.tools.restrict()` → `ctx.tools.guard()` → waterfall listeners → `system-prompt/assemble`
-- **Register effects with `ctx.effect()`** so they are cleaned up on plugin unload
-- **Put tunable values in `Config`** so users override them in `cordis.patch.yml`
-- **Don't require Harness Client packages as modules** — copy markup/CSS from their source
-- **Style with `--dsw-alias-*` tokens** for theme consistency
-- **Don't append session events with new types** — derive state from existing events
-- **Keep projection state plain JSON** and bump `stateVersion` when semantics change
-
-## Validation Checklist
-
-Before installing, ensure:
-
-- [ ] `package.json` has `name`, `version`, `type: "module"`, `dsh.bundle.patch`
-- [ ] `cordis.patch.yml` has `- insert:` with `id` and `name`
-- [ ] `locale/en.json` has `meta.title`, `meta.description`
-- [ ] `locale/zh.json` has `meta.title`, `meta.description`
-- [ ] `icon.svg` exists and is under 256 KiB
-- [ ] `docs/DETAIL.md` exists (or `meta.detail` is omitted)
-- [ ] No `{{PLACEHOLDER}}` tokens remain in any file
-- [ ] `node scripts/validate.js <dir>` passes with 0 errors
-
-## Directory Structure
+## 目录结构
 
 ```
-dsh_oh/
-├── AGENTS.md              # project instructions
-├── README.md              # this file
-├── templates/
-│   ├── host/              # Host-only bundle template
-│   │   ├── package.json
-│   │   ├── cordis.patch.yml
-│   │   ├── index.js
-│   │   ├── locale/
-│   │   │   ├── en.json
-│   │   │   └── zh.json
-│   │   ├── docs/
-│   │   │   └── DETAIL.md
+dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
+├── package.json               ← 包清单（每个功能点一个子路径插件 + locale + icon）
+├── cordis.patch.yml           ← 三行组件 + 各自默认配置
+├── index.js                   ← 包根占位（功能全部在子路径插件中）
+├── client.js                  ← Client 入口：功能 UI + 组件存活探测
+├── features/
+│   ├── skill-manager/         ← @local/dsh-oh/skill-manager
+│   │   ├── host.js            ← 路由注册（apply）
+│   │   ├── locale/            ← 组件标题/描述
 │   │   └── icon.svg
-│   ├── ui/                # UI/Client bundle template
-│   │   ├── (same as host + client.js)
-│   │   └── ...
-│   └── mcp/               # MCP bundle template
-│       ├── package.json
-│       ├── cordis.patch.yml
+│   ├── float-monitor/         ← @local/dsh-oh/float-monitor
+│   │   ├── host.js            ← 采样循环 + 快照路由（apply + Config）
+│   │   ├── locale/
+│   │   └── icon.svg
+│   └── girlfriend/            ← @local/dsh-oh/girlfriend
+│       ├── preset.js          ← 预设定义 + agentPresets 注册（apply + Config）
+│       ├── restrict.js        ← 预设内部子插件：屏蔽 MCP 加载器工具
 │       ├── locale/
-│       │   ├── en.json
-│       │   └── zh.json
-│       ├── docs/
-│       │   └── DETAIL.md
 │       └── icon.svg
-└── scripts/
-    └── validate.js        # pre-install validation
+├── locale/                    ← 包级标题/描述/详情页指针
+├── docs/DETAIL.md             ← 插件详情页文档
+└── scripts/validate.js        ← 安装前校验
 ```
+
+## 如何新增一个功能点
+
+1. **先查重**（见 AGENTS.md 工作规则）：确认 DSH 已有插件没有类似功能，避免重复开发。
+2. 新建 `features/<name>/host.js`，导出 `Config`（`~standard` 校验）与 `apply(ctx, config)`，内部用 `ctx.effect` / `ctx.inject([...], cb)` 注册资源。
+3. 配套 `locale/{en,zh}.json`（组件标题/描述）与 `icon.svg`（组件图标）。
+4. `cordis.patch.yml` 增加一行组件（`id: dsh-oh-<name>`、`name: '@local/dsh-oh/<name>'`、`config` 默认值）。
+5. `package.json` 的 `exports` 暴露 `./<name>`、`./<name>/locale/*.json`、`./<name>/icon`；若需要 Client UI，在 `client.js` 增加分区组件并加入 `FEATURE_PROBES` 探测。
+6. 更新 `docs/DETAIL.md`、`README.md`；`node scripts/validate.js` 通过后安装验证。
+
+## 开发约定
+
+- Host 插件可选用服务一律 `ctx.inject([...], cb)`（如 webServer、agentPresets），保证 headless profile 下其余功能可用。
+- Config 一律使用 `~standard` 手写校验（普通 schemastery 描述对象没有该接口，激活即报错——旧版 girlfriend 插件正是栽在这里）。
+- Client UI 使用主题 token（`--dsw-alias-*`），资源在 `ctx.effect` 中注册、返回清理函数；经 `ctx.slots.inject(ownerKey, cb)` 挂 slot。
+- 不注册面向模型的工具，除非该功能点明确需要。
