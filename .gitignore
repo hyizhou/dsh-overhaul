@@ -1,0 +1,11 @@
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
+.playwright/
+
+# Dependencies & build output
+node_modules/
+dist/
+
+# Logs & OS files
+*.log
+.DS_Store
