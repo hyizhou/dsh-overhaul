@@ -1,0 +1,25 @@
+{
+  "name": "@local/dsh-float-monitor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Semi-transparent draggable capsule floating window showing the DSH host machine's system resources (CPU, memory, disk, network, load).",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  },
+  "engines": {
+    "dsh": "^0.2.3-alpha.4"
+  }
+}
