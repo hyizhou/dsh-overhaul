@@ -4,6 +4,7 @@
 
 | 组件行 | 子路径插件 | 功能 | 来源 |
 | --- | --- | --- | --- |
+| `dsh-oh` | `@local/dsh-oh`（包根） | **client.js 发现锚点**，无行为——DSH client-modules 只从裸包名行发现前端，**不可删** | — |
 | `dsh-oh-skill-manager` | `@local/dsh-oh/skill-manager` | 技能管理器（技能面板 UI + HTTP 路由） | 原 `@local/skill-manager` |
 | `dsh-oh-float-monitor` | `@local/dsh-oh/float-monitor` | 浮窗资源监控（采样路由 + 胶囊浮窗 UI） | 原 `@local/dsh-float-monitor` |
 | `dsh-oh-girlfriend` | `@local/dsh-oh/girlfriend` | Girlfriend 纯聊天预设（agentPresets 注册 + 工具屏蔽） | 原 `@local/dsh-girlfriend-preset` |
@@ -91,7 +92,7 @@ dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
 1. **先查重**（见 AGENTS.md 工作规则）：确认 DSH 已有插件没有类似功能，避免重复开发。
 2. 新建 `features/<name>/host.js`，导出 `Config`（`~standard` 校验）与 `apply(ctx, config)`，内部用 `ctx.effect` / `ctx.inject([...], cb)` 注册资源。
 3. 配套 `locale/{en,zh}.json`（组件标题/描述）与 `icon.svg`（组件图标）。
-4. `cordis.patch.yml` 增加一行组件（`id: dsh-oh-<name>`、`name: '@local/dsh-oh/<name>'`、`config` 默认值）。
+4. `cordis.patch.yml` 增加一行组件（`id: dsh-oh-<name>`、`name: '@local/dsh-oh/<name>'`、`config` 默认值）。**不要动第一行裸包名行 `id: dsh-oh`**——它是 client-modules 发现 client.js 的唯一锚点。
 5. `package.json` 的 `exports` 暴露 `./<name>`、`./<name>/locale/*.json`、`./<name>/icon`；若需要 Client UI，在 `client.js` 的 `FEATURES` 表追加一项 `defineFeature` 闭包（返回 `{ probe, register(ctx) }`），对账循环会自动纳入。
 6. 更新 `docs/DETAIL.md`、`README.md`；`node scripts/validate.js` 通过后安装验证。
 

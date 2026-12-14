@@ -133,6 +133,11 @@ if (!existsSync(patchPath)) {
   const patch = readFileSync(patchPath, 'utf-8');
   if (!patch.includes('- insert:')) fail('missing "- insert:" directive');
   else ok('has "- insert:" directive');
+  // The bare-package-name row is what client-modules uses to discover the
+  // package's client.js; subpath rows are silently skipped by it.
+  if (!/- id: dsh-oh\s*\n\s+name: '@local\/dsh-oh'/.test(patch)) {
+    fail('missing bare-package row "id: dsh-oh / name: @local/dsh-oh" (required for client.js discovery)');
+  } else ok('bare-package row: dsh-oh → @local/dsh-oh (client.js discovery anchor)');
   for (const row of ['dsh-oh-skill-manager', 'dsh-oh-float-monitor', 'dsh-oh-girlfriend', 'dsh-oh-login-hider']) {
     if (!patch.includes(`id: ${row}`)) fail(`missing component row "id: ${row}"`);
     else ok(`component row: ${row}`);
