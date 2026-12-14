@@ -94,239 +94,244 @@ window.__ModuleLoader__.load({
       return mobile;
     }
 
-    // ── Style tokens ────────────────────────────────────────────
+    // ── Theme styles（技能管理器 · sm-* 前缀）────────────────────
 
-    var T = {
-      bg: 'var(--dsw-alias-bg-base)',
-      bg1: 'var(--dsw-alias-bg-layer-1)',
-      bg2: 'var(--dsw-alias-bg-layer-2)',
-      brd1: 'var(--dsw-alias-border-l1)',
-      brd2: 'var(--dsw-alias-border-l2)',
-      brand: 'var(--dsw-alias-brand-primary)',
-      lbl1: 'var(--dsw-alias-label-primary)',
-      lbl2: 'var(--dsw-alias-label-secondary)',
-      err: 'var(--dsw-alias-state-error-primary)',
-      ok: 'var(--dsw-alias-state-success-primary, #52c41a)',
-      idle: 'var(--dsw-alias-state-idle-primary)',
-    };
+    const SM_CSS = `
+.sm-page{height:100%;overflow-y:auto;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
+.sm-wrap{max-width:880px;margin:0 auto;padding:26px 24px 56px}
+.sm-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:18px}
+.sm-logo{width:42px;height:42px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 70%,#fff 30%),var(--dsw-alias-brand-primary));box-shadow:0 4px 14px color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent);color:#fff}
+.sm-logo svg{width:21px;height:21px}
+.sm-titles{flex:1;min-width:0}
+.sm-title{font-size:19px;font-weight:700;line-height:1.3;margin:0}
+.sm-sub{font-size:12.5px;color:var(--dsw-alias-label-secondary);margin-top:3px;line-height:1.5}
+.sm-actions{display:flex;gap:8px;flex:none;padding-top:2px}
+.sm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid transparent;padding:8px 14px;line-height:1.2;font-family:inherit;transition:background .15s,border-color .15s,box-shadow .15s,opacity .15s,filter .15s}
+.sm-btn:disabled{opacity:.55;cursor:default}
+.sm-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.sm-btn-primary{background:var(--dsw-alias-brand-primary);color:#fff}
+.sm-btn-primary:hover:not(:disabled){box-shadow:0 3px 12px color-mix(in srgb,var(--dsw-alias-brand-primary) 32%,transparent);filter:brightness(1.07)}
+.sm-btn-ghost{background:transparent;border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.sm-btn-ghost:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
+.sm-btn-danger{background:transparent;border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);color:var(--dsw-alias-state-error-primary)}
+.sm-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent)}
+.sm-btn-danger-solid{background:var(--dsw-alias-state-error-primary);color:#fff}
+.sm-btn-danger-solid:hover:not(:disabled){filter:brightness(1.08);box-shadow:0 3px 12px color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}
+.sm-search{position:relative;margin:0 0 18px}
+.sm-search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--dsw-alias-label-secondary)}
+.sm-search input{width:100%;box-sizing:border-box;padding:9px 12px 9px 33px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;outline:none;font-family:inherit;transition:border-color .15s,box-shadow .15s}
+.sm-search input:focus{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 15%,transparent)}
+.sm-section{margin-bottom:22px}
+.sm-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.sm-sec-title{font-size:13px;font-weight:600}
+.sm-count{font-size:11px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:1px 8px;line-height:16px}
+.sm-chip{font-size:11px;border-radius:6px;padding:2px 8px;line-height:16px;border:1px solid;white-space:nowrap}
+.sm-chip-success{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 9%,transparent)}
+.sm-chip-idle{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
+.sm-chip-error{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent)}
+.sm-list{display:flex;flex-direction:column;gap:8px}
+.sm-card{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);cursor:pointer;transition:border-color .15s,background .15s,transform .15s,box-shadow .15s}
+.sm-card:hover{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,.09)}
+.sm-avatar{width:36px;height:36px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 13%,transparent);color:var(--dsw-alias-brand-primary)}
+.sm-avatar-agent{background:color-mix(in srgb,var(--dsw-alias-state-idle-primary) 16%,transparent);color:var(--dsw-alias-state-idle-primary)}
+.sm-card-main{flex:1;min-width:0}
+.sm-name{font-size:14px;font-weight:600;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm-desc{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm-del{flex:none;display:inline-flex;align-items:center;gap:4px;opacity:0;border:none;background:transparent;color:var(--dsw-alias-state-error-primary);font-size:12px;cursor:pointer;padding:5px 9px;border-radius:8px;font-family:inherit;transition:opacity .15s,background .15s}
+.sm-card:hover .sm-del{opacity:.85}
+.sm-del:hover{opacity:1;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent)}
+.sm-chevron{flex:none;width:14px;height:14px;color:var(--dsw-alias-label-secondary);opacity:0;transition:opacity .15s,transform .15s}
+.sm-card:hover .sm-chevron{opacity:.7;transform:translateX(2px)}
+@media (pointer:coarse){.sm-del{opacity:.85}.sm-chevron{display:none}}
+.sm-empty{border:1.5px dashed var(--dsw-alias-border-l2);border-radius:12px;padding:20px;text-align:center;color:var(--dsw-alias-label-secondary);font-size:13px}
+.sm-empty-sub{font-size:12px;opacity:.72;margin-top:4px}
+.sm-skel{height:58px;border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);animation:sm-pulse 1.4s ease-in-out infinite}
+.sm-skel+.sm-skel{margin-top:8px}
+@keyframes sm-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.sm-back{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:9px;padding:6px 12px;font-size:12.5px;cursor:pointer;margin-bottom:14px;font-family:inherit;transition:color .15s,background .15s,border-color .15s}
+.sm-back:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}
+.sm-hero{display:flex;gap:14px;padding:18px;border-radius:16px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);margin-bottom:14px}
+.sm-hero .sm-avatar{width:46px;height:46px;border-radius:13px;font-size:19px}
+.sm-hero-main{flex:1;min-width:0}
+.sm-hero-name{font-size:18px;font-weight:700;line-height:1.3;word-break:break-word}
+.sm-hero-desc{font-size:13px;color:var(--dsw-alias-label-secondary);line-height:1.6;margin-top:4px}
+.sm-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.sm-path{margin-top:10px;font-family:'SF Mono',Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:8px;padding:4px 8px;word-break:break-all;line-height:1.5}
+.sm-code{border-radius:14px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow:hidden;margin-bottom:14px}
+.sm-code-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 60%,transparent)}
+.sm-code-dot{width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-brand-primary);opacity:.7;flex:none}
+.sm-code-name{font-family:'SF Mono',Consolas,monospace;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.sm-copy{margin-left:auto;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:7px;padding:3px 9px;font-size:11.5px;cursor:pointer;font-family:inherit;transition:color .15s,background .15s}
+.sm-copy:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}
+.sm-pre{margin:0;padding:14px 16px;font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:12.5px;line-height:1.75;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word;overflow-y:auto;max-height:56vh}
+.sm-danger{display:flex;align-items:center;justify-content:space-between;gap:12px;border-radius:14px;padding:12px 16px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 25%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 6%,transparent)}
+.sm-danger-text{font-size:12.5px;color:var(--dsw-alias-label-secondary);line-height:1.5}
+.sm-danger-text b{color:var(--dsw-alias-state-error-primary);font-weight:600}
+.sm-danger-actions{display:flex;gap:8px;flex-shrink:0}
+.sm-confirm{position:sticky;bottom:14px;display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 16px;border-radius:14px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,transparent);box-shadow:0 10px 30px rgba(0,0,0,.22)}
+.sm-confirm-main{flex:1;min-width:0}
+.sm-confirm-title{font-size:13px;font-weight:600;word-break:break-all}
+.sm-confirm-sub{font-size:11.5px;color:var(--dsw-alias-label-secondary);margin-top:2px}
+.sm-form{border-radius:16px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);padding:20px}
+.sm-field{margin-bottom:16px}
+.sm-field:last-child{margin-bottom:0}
+.sm-label{display:flex;align-items:center;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary);margin-bottom:7px}
+.sm-label-hint{margin-left:auto;font-weight:400;font-size:11.5px;color:color-mix(in srgb,var(--dsw-alias-label-secondary) 75%,transparent)}
+.sm-input,.sm-textarea{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13.5px;outline:none;font-family:inherit;transition:border-color .15s,box-shadow .15s}
+.sm-input:focus,.sm-textarea:focus{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 15%,transparent)}
+.sm-textarea{font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:12.5px;line-height:1.7;min-height:280px;resize:vertical}
+.sm-field-err{margin-top:6px;font-size:12px;color:var(--dsw-alias-state-error-primary)}
+.sm-foot{display:flex;align-items:center;gap:10px;margin-top:18px}
+.sm-foot-hint{flex:1;font-size:12px;color:var(--dsw-alias-label-secondary);line-height:1.5}
+.sm-seg{display:inline-flex;gap:2px;padding:3px;border-radius:11px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);margin-bottom:16px}
+.sm-seg-btn{border:none;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12.5px;font-weight:500;padding:6px 18px;border-radius:8px;cursor:pointer;font-family:inherit;transition:color .15s,background .15s,box-shadow .15s}
+.sm-seg-btn:hover{color:var(--dsw-alias-label-primary)}
+.sm-seg-on{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.sm-drop{border:1.5px dashed var(--dsw-alias-border-l2);border-radius:14px;padding:38px 20px;text-align:center;cursor:pointer;background:transparent;transition:border-color .15s,background .15s}
+.sm-drop:hover{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 6%,transparent)}
+.sm-drop-icon{color:color-mix(in srgb,var(--dsw-alias-label-secondary) 70%,transparent);margin-bottom:10px}
+.sm-drop-title{font-size:14px;font-weight:600}
+.sm-drop-sub{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:5px;line-height:1.6}
+.sm-scan-sum{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:10px}
+.sm-scan-sum svg{color:var(--dsw-alias-state-success-primary);flex:none}
+.sm-row-chip{flex:none}
+.sm-spin{width:13px;height:13px;border-radius:50%;border:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent);border-top-color:var(--dsw-alias-brand-primary);animation:sm-rotate .7s linear infinite;flex:none}
+@keyframes sm-rotate{to{transform:rotate(360deg)}}
+.sm-toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:9px 16px;border-radius:12px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.2);z-index:10000;max-width:86vw}
+.sm-dot{width:8px;height:8px;border-radius:50%;flex:none}
+@media (prefers-reduced-motion:reduce){.sm-card,.sm-btn,.sm-chevron{transition:none}.sm-card:hover{transform:none}.sm-skel{animation:none}}
+@media (max-width:768px){.sm-wrap{padding:18px 14px 44px}.sm-head{flex-wrap:wrap}.sm-titles{min-width:0}.sm-actions{width:100%;padding-top:0}.sm-actions .sm-btn{flex:1}.sm-hero{padding:14px}.sm-pre{max-height:48vh}.sm-textarea{min-height:220px}.sm-foot{flex-wrap:wrap}.sm-foot .sm-btn{flex:1}.sm-danger{flex-wrap:wrap}}
+`;
 
-    var toastStyle = {
-      position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)',
-      padding: '10px 18px', borderRadius: '10px',
-      background: T.bg2, border: '1px solid ' + T.brd1,
-      color: T.lbl1, fontSize: '13px', zIndex: '10000',
-      boxShadow: '0 4px 16px rgba(0,0,0,0.15)',
-      maxWidth: '90vw', textAlign: 'center',
-    };
+    // ── Icons ───────────────────────────────────────────────────
 
-    var inputStyle = {
-      width: '100%', padding: '10px 14px', borderRadius: '8px',
-      border: '1px solid ' + T.brd1, background: T.bg1,
-      color: T.lbl1, fontSize: '14px',
-      outline: 'none', boxSizing: 'border-box',
-    };
+    const IcShield = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '21', height: '21' },
+      h('path', { d: 'M12 3L5 5.6v5.6c0 4.6 3 8.9 7 10.2 4-1.3 7-5.6 7-10.2V5.6L12 3z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }),
+      h('path', { d: 'M9.2 11.8l2 2 3.6-4.2', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 
-    // ── MetaCard component ──────────────────────────────────────
+    const IcPlus = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '14', height: '14' },
+      h('path', { d: 'M12 5v14M5 12h14', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }));
 
-    function MetaCard(props) {
-      return h('div', {
-        style: {
-          padding: '12px 14px', borderRadius: '10px',
-          background: T.bg1, border: '1px solid ' + T.brd1,
-        },
-      },
-        h('div', {
-          style: {
-            fontSize: '10px', fontWeight: '700', color: T.lbl2,
-            textTransform: 'uppercase', letterSpacing: '0.6px',
-            marginBottom: '4px',
-          },
-        }, props.label),
-        h('div', {
-          style: {
-            fontSize: '12px', color: T.lbl1,
-            fontFamily: props.mono ? "'SF Mono', Consolas, monospace" : 'inherit',
-            wordBreak: 'break-all', lineHeight: '1.4',
-          },
-        }, props.value)
-      );
+    const IcImport = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '14', height: '14' },
+      h('path', { d: 'M12 3v10m0 0l-3.5-3.5M12 13l3.5-3.5M4.5 17.5V19A1.5 1.5 0 006 20.5h12a1.5 1.5 0 001.5-1.5v-1.5', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+
+    const IcSearch = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '14', height: '14' },
+      h('circle', { cx: '11', cy: '11', r: '6.5', stroke: 'currentColor', 'stroke-width': '1.8' }),
+      h('path', { d: 'M16 16l4.5 4.5', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round' }));
+
+    const IcChevron = () => h('svg', { className: 'sm-chevron', viewBox: '0 0 24 24', fill: 'none' },
+      h('path', { d: 'M9.5 6l6 6-6 6', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+
+    const IcBack = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '13', height: '13' },
+      h('path', { d: 'M14.5 6l-6 6 6 6', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+
+    const IcCopy = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '12', height: '12' },
+      h('rect', { x: '9', y: '9', width: '11', height: '11', rx: '2', stroke: 'currentColor', 'stroke-width': '1.7' }),
+      h('path', { d: 'M5 15H4.5A1.5 1.5 0 013 13.5v-9A1.5 1.5 0 014.5 3h9A1.5 1.5 0 0115 4.5V5', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round' }));
+
+    const IcCheck = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '15', height: '15' },
+      h('circle', { cx: '12', cy: '12', r: '8.5', stroke: 'currentColor', 'stroke-width': '1.7' }),
+      h('path', { d: 'M8.5 12.3l2.4 2.4 4.6-5', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+
+    const IcTrash = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '12', height: '12' },
+      h('path', { d: 'M4.5 6.5h15M9.5 6V4.8c0-.7.6-1.3 1.3-1.3h2.4c.7 0 1.3.6 1.3 1.3V6M7 6.5l.8 12c.05.8.7 1.5 1.5 1.5h5.4c.8 0 1.45-.7 1.5-1.5l.8-12', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+
+    const IcDoc = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '38', height: '38', className: 'sm-drop-icon' },
+      h('path', { d: 'M13.5 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8.5L13.5 3z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
+      h('path', { d: 'M13.5 3v5.5H19M9 12.5h6M9 16h4', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' }));
+
+    // ── Shared bits ─────────────────────────────────────────────
+
+    function SmToast({ toast }) {
+      if (!toast) return null;
+      const color = toast.kind === 'error'
+        ? 'var(--dsw-alias-state-error-primary)'
+        : toast.kind === 'info'
+          ? 'var(--dsw-alias-brand-primary)'
+          : 'var(--dsw-alias-state-success-primary)';
+      return h('div', { className: 'sm-toast' },
+        h('span', { className: 'sm-dot', style: { background: color } }),
+        toast.msg);
+    }
+
+    /** 页面骨架：顶部 <style> + 居中列容器。 */
+    function SmPage(props) {
+      return h('div', { className: 'sm-page' },
+        h('style', { dangerouslySetInnerHTML: { __html: SM_CSS } }),
+        h('div', { className: 'sm-wrap' }, props.children),
+        h(SmToast, { toast: props.toast }));
     }
 
     // ── Detail view ─────────────────────────────────────────────
 
     function SkillDetailView(props) {
-      var skill = props.skill;
-      var isMobile = props.isMobile;
-      var dirLabel = skill.directory === 'dsh' ? 'DSH 技能目录' : 'Agent 技能目录';
-      var fmtLabel = skill.format === 'bundle' ? '目录束 (<name>/SKILL.md)' : '扁平文件 (<name>.md)';
+      var s = props.skill;
+      var writable = s.directory === 'dsh';
+      var confirming = props.pendingDelete !== null;
+      var [copied, setCopied] = useState(false);
 
-      return h('div', {
-        style: {
-          height: '100%', display: 'flex', flexDirection: 'column',
-          background: T.bg,
-        },
-      },
-        // Back button — full width, left-aligned
-        h('div', {
-          style: {
-            padding: isMobile ? '12px 16px' : '16px 24px',
-            flexShrink: 0,
-          },
-        },
-          h('button', {
-            style: {
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '7px 14px', borderRadius: '8px',
-              border: '1px solid ' + T.brd1, background: T.bg1,
-              color: T.lbl1, fontSize: '13px', cursor: 'pointer',
-            },
-            onClick: props.onBack,
-          },
-            h('svg', { width: '15', height: '15', viewBox: '0 0 16 16', fill: 'none' },
-              h('path', { d: 'M10 3L5 8l5 5', stroke: 'currentColor', 'stroke-width': '2', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-            ),
-            '返回列表'
-          )
-        ),
-        // Content — constrained width, centered, scrollable
-        h('div', {
-          style: {
-            maxWidth: isMobile ? '100%' : '760px',
-            margin: '0 auto',
-            width: '100%',
-            flex: '1',
-            overflowY: 'auto',
-            padding: isMobile ? '0 16px 16px' : '0 24px 24px',
-          },
-        },
-          // Hero card
-          h('div', {
-            style: {
-              padding: isMobile ? '18px' : '24px',
-              borderRadius: '14px',
-              background: T.bg1, border: '1px solid ' + T.brd1,
-              marginBottom: '20px',
-            },
-          },
-            h('h1', {
-              style: {
-                fontSize: isMobile ? '18px' : '22px', fontWeight: '700',
-                color: T.lbl1, margin: '0 0 8px 0', lineHeight: '1.3',
-              },
-            }, skill.name),
-            h('p', {
-              style: {
-                fontSize: '13px', color: T.lbl2, lineHeight: '1.6',
-                margin: '0',
-              },
-            }, skill.description || '(无描述)')
-          ),
-          // Metadata grid
-          h('div', {
-            style: {
-              display: 'grid',
-              gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr 1fr',
-              gap: '12px', marginBottom: '20px',
-            },
-          },
-            h(MetaCard, { label: '安装目录', value: dirLabel }),
-            h(MetaCard, { label: '文件格式', value: fmtLabel }),
-            h(MetaCard, { label: '文件路径', value: skill.source, mono: true })
-          ),
-          // Content section
-          h('div', { style: { marginBottom: '24px' } },
-            h('div', {
-              style: {
-                display: 'flex', alignItems: 'center', gap: '8px',
-                fontSize: '12px', fontWeight: '600', color: T.lbl2,
-                textTransform: 'uppercase', letterSpacing: '0.6px',
-                marginBottom: '10px',
-              },
-            },
-              h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none' },
-                h('path', { d: 'M5 4l-3 4 3 4M11 4l3 4-3 4', stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-              ),
-              'SKILL.md 完整内容'
-            ),
-            h('pre', {
-              style: {
-                background: T.bg1, border: '1px solid ' + T.brd1,
-                borderRadius: '10px', padding: isMobile ? '14px' : '18px',
-                fontSize: isMobile ? '12px' : '13px', lineHeight: '1.7',
-                color: T.lbl1, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                fontFamily: "'SF Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace",
-                maxHeight: isMobile ? '50vh' : '60vh',
-                overflowY: 'auto', margin: '0',
-              },
-            }, skill.body || '(空)')
-          ),
-          // Delete button or confirmation bar
-          props.pendingDelete
-            ? h('div', {
-                style: {
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
-                  padding: '12px 16px', borderRadius: '10px',
-                  background: T.bg1, border: '1px solid ' + T.brd2,
-                },
-              },
-                h('div', { style: { flex: '1' } },
-                  h('div', {
-                    style: { fontSize: '13px', fontWeight: '500', color: T.lbl1, marginBottom: '2px' },
-                  }, '确认删除技能 "' + skill.name + '"?'),
-                  h('div', {
-                    style: { fontSize: '11px', color: T.lbl2 },
-                  }, '此操作不可撤销')
-                ),
-                h('div', { style: { display: 'flex', gap: '8px', flexShrink: '0' } },
-                  h('button', {
-                    style: {
-                      padding: '7px 16px', borderRadius: '7px',
-                      border: '1px solid ' + T.brd1, background: T.bg2,
-                      color: T.lbl1, fontSize: '13px', cursor: 'pointer',
-                    },
-                    onClick: props.onCancelDelete,
-                  }, '取消'),
-                  h('button', {
-                    style: {
-                      padding: '7px 16px', borderRadius: '7px',
-                      border: 'none', background: T.err, color: '#fff',
-                      fontSize: '13px', fontWeight: '500', cursor: 'pointer',
-                    },
-                    onClick: props.onConfirmDelete,
-                  }, '确认删除')
-                )
-              )
-            : h('button', {
-                style: {
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  padding: '9px 20px', borderRadius: '8px',
-                  border: '1px solid ' + T.brd2, background: 'transparent',
-                  color: T.err, fontSize: '13px', fontWeight: '500', cursor: 'pointer',
-                },
-                onClick: function () { props.onDelete(skill); },
-              },
-                h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none' },
-                  h('path', { d: 'M3 4h10M6 4V2h4v2M5 4l1 9h4l1-9', stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-                ),
-                '删除此技能'
-              )
-        )
-      );
+      var copyBody = async function () {
+        try {
+          await navigator.clipboard.writeText(s.body || '');
+          setCopied(true);
+          setTimeout(function () { setCopied(false); }, 1600);
+        } catch (e) {
+          props.onToast('复制失败，请手动选择复制', 'error');
+        }
+      };
+
+      return h(SmPage, { toast: props.toast },
+        h('button', { className: 'sm-back', onClick: props.onBack }, h(IcBack), '返回列表'),
+        h('div', { className: 'sm-hero' },
+          h('div', { className: 'sm-avatar' + (writable ? '' : ' sm-avatar-agent') }, (s.name[0] || '?').toUpperCase()),
+          h('div', { className: 'sm-hero-main' },
+            h('div', { className: 'sm-hero-name' }, s.name),
+            h('div', { className: 'sm-hero-desc' }, s.description || '（无描述）'),
+            h('div', { className: 'sm-meta' },
+              h('span', { className: 'sm-chip ' + (writable ? 'sm-chip-success' : 'sm-chip-idle') }, writable ? 'DSH 技能目录 · 可写' : 'Agent 技能目录 · 只读'),
+              h('span', { className: 'sm-chip sm-chip-idle' }, s.format === 'bundle' ? '目录束' : '单文件')),
+            h('div', { className: 'sm-path' }, s.source))),
+        h('div', { className: 'sm-code' },
+          h('div', { className: 'sm-code-head' },
+            h('span', { className: 'sm-code-dot' }),
+            h('span', { className: 'sm-code-name' }, 'SKILL.md'),
+            h('button', { className: 'sm-copy', onClick: copyBody },
+              copied ? h(IcCheck) : h(IcCopy), copied ? '已复制' : '复制')),
+          h('pre', { className: 'sm-pre' }, s.body || '（空）')),
+        writable
+          ? (confirming
+            ? h('div', { className: 'sm-confirm' },
+                h('div', { className: 'sm-confirm-main' },
+                  h('div', { className: 'sm-confirm-title' }, '删除技能 "' + s.name + '"？'),
+                  h('div', { className: 'sm-confirm-sub' }, '此操作不可撤销')),
+                h('div', { className: 'sm-danger-actions' },
+                  h('button', { className: 'sm-btn sm-btn-ghost', onClick: props.onCancelDelete }, '取消'),
+                  h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: props.onConfirmDelete }, h(IcTrash), '确认删除')))
+            : h('div', { className: 'sm-danger' },
+                h('div', { className: 'sm-danger-text' }, '删除后该技能将不再被 DSH 加载，', h('b', null, '此操作不可撤销'), '。'),
+                h('div', { className: 'sm-danger-actions' },
+                  h('button', { className: 'sm-btn sm-btn-danger', onClick: props.onRequestDelete }, h(IcTrash), '删除技能'))))
+          : h('div', { className: 'sm-danger' },
+              h('div', { className: 'sm-danger-text' }, '该技能位于 Agent 技能目录（只读），如需管理请直接编辑其源文件。')));
     }
 
-    // ── Manual create view (full page) ──────────────────────────
+    // ── Manual create view ──────────────────────────────────────
+
+    const SM_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
     function ManualCreateView(props) {
-      var isMobile = props.isMobile;
-      var nameRef = useRef(null);
       var [name, setName] = useState('');
       var [description, setDescription] = useState('');
       var [body, setBody] = useState('---\nname: \ndescription: \n---\n\n');
       var [creating, setCreating] = useState(false);
+      var [touched, setTouched] = useState(false);
+
+      var nameOk = SM_NAME_RE.test(name.trim());
 
       var handleSubmit = async function (e) {
         e.preventDefault();
-        if (!name.trim()) { props.onToast('技能名称不能为空'); return; }
+        setTouched(true);
+        if (!name.trim() || !nameOk) return;
         setCreating(true);
         try {
           var result = await SM_API.add(name.trim(), description.trim(), body.trim());
@@ -334,155 +339,75 @@ window.__ModuleLoader__.load({
             props.onToast('已添加技能 "' + result.name + '"');
             props.onDone();
           } else {
-            props.onToast('添加失败: ' + result.error);
+            props.onToast('添加失败: ' + result.error, 'error');
           }
         } catch (err) {
-          props.onToast('添加失败: ' + err.message);
+          props.onToast('添加失败: ' + err.message, 'error');
         }
         setCreating(false);
       };
 
-      return h('div', {
-        style: {
-          height: '100%', display: 'flex', flexDirection: 'column',
-          background: T.bg,
-        },
-      },
-        // Header with back button
-        h('div', {
-          style: {
-            display: 'flex', alignItems: 'center', gap: '12px',
-            padding: isMobile ? '12px 16px' : '16px 24px',
-            borderBottom: '1px solid ' + T.brd1,
-            flexShrink: 0,
-          },
-        },
-          h('button', {
-            style: {
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '7px 14px', borderRadius: '8px',
-              border: '1px solid ' + T.brd1, background: T.bg1,
-              color: T.lbl1, fontSize: '13px', cursor: 'pointer',
-            },
-            onClick: props.onBack,
-          },
-            h('svg', { width: '15', height: '15', viewBox: '0 0 16 16', fill: 'none' },
-              h('path', { d: 'M10 3L5 8l5 5', stroke: 'currentColor', 'stroke-width': '2', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-            ),
-            '返回'
-          ),
-          h('h2', {
-            style: { fontSize: isMobile ? '16px' : '18px', fontWeight: '600', color: T.lbl1, margin: '0' },
-          }, '手写技能')
-        ),
-        // Form — takes full remaining space
-        h('form', {
-          style: {
-            flex: '1', overflowY: 'auto',
-            padding: isMobile ? '16px' : '24px',
-            maxWidth: isMobile ? '100%' : '760px',
-            margin: '0 auto',
-            width: '100%',
-          },
-          onSubmit: handleSubmit,
-        },
-          h('div', { style: { marginBottom: '16px' } },
-            h('label', {
-              style: {
-                display: 'block', fontSize: '12px', fontWeight: '600',
-                color: T.lbl2, marginBottom: '6px',
-                textTransform: 'uppercase', letterSpacing: '0.5px',
-              },
-            }, '技能名称 (kebab-case)'),
+      return h(SmPage, { toast: props.toast },
+        h('button', { className: 'sm-back', onClick: props.onBack }, h(IcBack), '返回列表'),
+        h('div', { className: 'sm-head', style: { marginBottom: '14px' } },
+          h('div', { className: 'sm-titles' },
+            h('h1', { className: 'sm-title' }, '创建技能'),
+            h('div', { className: 'sm-sub' }, '手写一个新技能，保存到 DSH 技能目录'))),
+        h('form', { className: 'sm-form', onSubmit: handleSubmit },
+          h('div', { className: 'sm-field' },
+            h('label', { className: 'sm-label' }, '技能名称',
+              h('span', { className: 'sm-label-hint' }, 'kebab-case')),
             h('input', {
-              style: inputStyle,
-              type: 'text', placeholder: 'my-skill',
+              className: 'sm-input',
+              type: 'text', placeholder: 'my-skill', autoFocus: true,
               value: name,
               onChange: function (e) { setName(e.target.value); },
-              autoFocus: true,
-            })
-          ),
-          h('div', { style: { marginBottom: '16px' } },
-            h('label', {
-              style: {
-                display: 'block', fontSize: '12px', fontWeight: '600',
-                color: T.lbl2, marginBottom: '6px',
-                textTransform: 'uppercase', letterSpacing: '0.5px',
-              },
-            }, '简短描述'),
+            }),
+            touched && !nameOk
+              ? h('div', { className: 'sm-field-err' }, !name.trim() ? '技能名称不能为空' : '仅限小写字母、数字与连字符，例如 my-skill')
+              : null),
+          h('div', { className: 'sm-field' },
+            h('label', { className: 'sm-label' }, '简短描述',
+              h('span', { className: 'sm-label-hint' }, '可选')),
             h('input', {
-              style: inputStyle,
-              type: 'text', placeholder: '这个技能做什么用...',
+              className: 'sm-input',
+              type: 'text', placeholder: '一句话说明这个技能的用途…',
               value: description,
               onChange: function (e) { setDescription(e.target.value); },
-            })
-          ),
-          h('div', { style: { marginBottom: '16px' } },
-            h('label', {
-              style: {
-                display: 'flex', alignItems: 'center', gap: '6px',
-                fontSize: '12px', fontWeight: '600',
-                color: T.lbl2, marginBottom: '6px',
-                textTransform: 'uppercase', letterSpacing: '0.5px',
-              },
-            },
-              h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none' },
-                h('path', { d: 'M4 2h8v12H4zM6 5h4M6 7h4M6 9h4', stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none', 'stroke-linecap': 'round' })
-              ),
-              'SKILL.md 内容'
-            ),
+            })),
+          h('div', { className: 'sm-field' },
+            h('label', { className: 'sm-label' }, 'SKILL.md 内容',
+              h('span', { className: 'sm-label-hint' }, 'Markdown')),
             h('textarea', {
-              style: {
-                width: '100%', padding: '12px 14px', borderRadius: '8px',
-                border: '1px solid ' + T.brd1, background: T.bg1,
-                color: T.lbl1, fontSize: isMobile ? '13px' : '14px',
-                lineHeight: '1.7', minHeight: isMobile ? '200px' : '300px',
-                resize: 'vertical', fontFamily: "'SF Mono', 'Fira Code', Consolas, monospace",
-                outline: 'none', boxSizing: 'border-box',
-              },
+              className: 'sm-textarea',
               placeholder: '---\nname: my-skill\ndescription: ...\n---\n\n# My Skill\n\n...',
               value: body,
               onChange: function (e) { setBody(e.target.value); },
-            })
-          ),
-          h('div', { style: { marginBottom: '20px' } },
-            h('div', {
-              style: {
-                padding: '10px 14px', borderRadius: '8px',
-                background: T.bg1, border: '1px solid ' + T.brd1,
-                fontSize: '12px', color: T.lbl2, lineHeight: '1.5',
-              },
+            })),
+          h('div', { className: 'sm-foot' },
+            h('div', { className: 'sm-foot-hint' }, '技能将保存到 DSH 技能目录（~/.dsh/skills），保存后立即可被新会话使用。'),
+            h('button', { type: 'button', className: 'sm-btn sm-btn-ghost', onClick: props.onBack }, '取消'),
+            h('button', {
+              type: 'submit', className: 'sm-btn sm-btn-primary',
+              disabled: creating || !name.trim() || !nameOk,
             },
-              '技能将保存到 DSH 技能目录。名称必须是 kebab-case（小写字母、数字、连字符）。'
-            )
-          ),
-          h('button', {
-            style: {
-              padding: '10px 28px', borderRadius: '8px',
-              border: 'none', background: T.brand, color: '#fff',
-              fontSize: '14px', fontWeight: '500', cursor: 'pointer',
-              opacity: creating ? '0.6' : '1',
-            },
-            type: 'submit', disabled: creating,
-          }, creating ? '创建中...' : '创建技能')
-        )
-      );
+              creating ? h('span', { className: 'sm-spin' }) : h(IcPlus),
+              creating ? '创建中…' : '创建技能'))));
     }
 
     // ── Import view ─────────────────────────────────────────────
 
     function ImportView(props) {
-      var isMobile = props.isMobile;
       var [mode, setMode] = useState('zip');
       var [gitUrl, setGitUrl] = useState('');
       var [gitSubdir, setGitSubdir] = useState('');
       var [scanning, setScanning] = useState(false);
       var [confirming, setConfirming] = useState(false);
-      var [scannedSkills, setScannedSkills] = useState(null);
+      var [scanned, setScanned] = useState(null);
       var [fileData, setFileData] = useState(null); // { base64, filename }
+      var [fileName, setFileName] = useState('');
       var fileInputRef = useRef(null);
 
-      // ── ZIP: file select → scan ──
       var handleFileSelect = function (e) {
         var file = e.target.files[0];
         if (!file) return;
@@ -490,20 +415,22 @@ window.__ModuleLoader__.load({
         reader.onload = async function () {
           var base64 = btoa(String.fromCharCode.apply(null, new Uint8Array(reader.result)));
           setFileData({ base64: base64, filename: file.name });
-          setScannedSkills(null);
+          setFileName(file.name);
+          setScanned(null);
           setScanning(true);
           try {
             var result = await SM_API.importZip(base64, file.name);
-            setScannedSkills(result.skills || []);
+            setScanned(result.skills || []);
           } catch (err) {
-            props.onToast('扫描失败: ' + err.message);
+            props.onToast('扫描失败: ' + err.message, 'error');
+            setFileData(null);
+            setFileName('');
           }
           setScanning(false);
         };
         reader.readAsArrayBuffer(file);
       };
 
-      // ── ZIP: confirm import ──
       var handleZipConfirm = async function () {
         if (!fileData) return;
         setConfirming(true);
@@ -513,30 +440,28 @@ window.__ModuleLoader__.load({
             props.onToast('导入成功: ' + result.imported + ' 个技能, 跳过 ' + result.skipped + ' 个');
             props.onDone();
           } else {
-            props.onToast('导入失败: ' + result.error);
+            props.onToast('导入失败: ' + result.error, 'error');
           }
         } catch (err) {
-          props.onToast('导入失败: ' + err.message);
+          props.onToast('导入失败: ' + err.message, 'error');
         }
         setConfirming(false);
       };
 
-      // ── Git: scan ──
       var handleGitScan = async function (e) {
         e.preventDefault();
-        if (!gitUrl.trim()) { props.onToast('请输入 Git 仓库地址'); return; }
+        if (!gitUrl.trim()) { props.onToast('请输入 Git 仓库地址', 'error'); return; }
         setScanning(true);
-        setScannedSkills(null);
+        setScanned(null);
         try {
           var result = await SM_API.scanGit(gitUrl.trim(), gitSubdir.trim());
-          setScannedSkills(result.skills || []);
+          setScanned(result.skills || []);
         } catch (err) {
-          props.onToast('扫描失败: ' + err.message);
+          props.onToast('扫描失败: ' + err.message, 'error');
         }
         setScanning(false);
       };
 
-      // ── Git: confirm import ──
       var handleGitConfirm = async function () {
         setConfirming(true);
         try {
@@ -545,569 +470,279 @@ window.__ModuleLoader__.load({
             props.onToast('导入成功: ' + result.imported + ' 个技能, 跳过 ' + result.skipped + ' 个');
             props.onDone();
           } else {
-            props.onToast('导入失败: ' + result.error);
+            props.onToast('导入失败: ' + result.error, 'error');
           }
         } catch (err) {
-          props.onToast('导入失败: ' + err.message);
+          props.onToast('导入失败: ' + err.message, 'error');
         }
         setConfirming(false);
       };
 
-      // ── Render scan results ──
-      var renderScanResults = function () {
-        if (!scannedSkills || scannedSkills.length === 0) {
-          return h('div', {
-            style: {
-              padding: '16px', borderRadius: '8px',
-              background: T.bg1, border: '1px solid ' + T.brd1,
-              fontSize: '13px', color: T.lbl2, textAlign: 'center',
-            },
-          }, '未找到技能');
+      var importable = (scanned || []).filter(function (s) { return !s.willSkip; });
+
+      var renderScan = function () {
+        if (!scanned || scanned.length === 0) {
+          return h('div', { className: 'sm-empty' },
+            h('div', null, '未找到技能'),
+            h('div', { className: 'sm-empty-sub' }, mode === 'zip' ? '压缩包里没有发现 SKILL.md 或同名 .md 文件' : '仓库中未发现技能文件，试试填写子目录'));
         }
-        var importable = scannedSkills.filter(function (s) { return !s.willSkip; });
-        var skipped = scannedSkills.filter(function (s) { return s.willSkip; });
         return h('div', null,
-          h('div', {
-            style: {
-              display: 'flex', alignItems: 'center', gap: '8px',
-              fontSize: '13px', fontWeight: '600', color: T.lbl1,
-              marginBottom: '12px',
-            },
-          },
-            h('svg', { width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none' },
-              h('path', { d: 'M3 8l3 3 7-7', stroke: 'currentColor', 'stroke-width': '2', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-            ),
-            '扫描到 ' + scannedSkills.length + ' 个技能 (' + importable.length + ' 可导入, ' + skipped.length + ' 跳过)'
-          ),
-          scannedSkills.map(function (s, i) {
-            return h('div', {
-              key: 'scan-' + i,
-              style: {
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '10px 14px', borderRadius: '8px', marginBottom: '6px',
-                background: s.willSkip ? T.bg1 : T.bg1,
-                border: '1px solid ' + (s.willSkip ? T.brd1 : T.brd1),
-                opacity: s.willSkip ? '0.6' : '1',
-              },
-            },
-              h('div', { style: { flex: '1', minWidth: '0' } },
-                h('div', {
-                  style: {
-                    fontSize: '14px', fontWeight: '500', color: T.lbl1, marginBottom: '2px',
-                  },
-                }, s.name),
-                h('div', {
-                  style: {
-                    fontSize: '12px', color: T.lbl2,
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                  },
-                }, s.description || '(无描述)')
-              ),
-              s.willSkip
-                ? h('span', {
-                    style: {
-                      fontSize: '11px', color: T.err, fontWeight: '500',
-                      padding: '3px 8px', borderRadius: '4px',
-                      background: 'transparent', border: '1px solid ' + T.brd2,
-                      whiteSpace: 'nowrap', flexShrink: '0',
-                    },
-                  }, '跳过: ' + s.reason)
-                : h('span', {
-                    style: {
-                      fontSize: '11px', color: T.ok, fontWeight: '500',
-                      padding: '3px 8px', borderRadius: '4px',
-                      background: T.bg2, border: '1px solid ' + T.brd1,
-                      whiteSpace: 'nowrap', flexShrink: '0',
-                    },
-                  }, '可导入')
-            );
-          }),
-          // Confirm button
+          h('div', { className: 'sm-scan-sum' },
+            h(IcCheck),
+            '扫描到 ' + scanned.length + ' 个技能 · 可导入 ' + importable.length + ' · 跳过 ' + (scanned.length - importable.length)),
+          h('div', { className: 'sm-list' },
+            scanned.map(function (s, i) {
+              return h('div', { key: 'scan-' + i, className: 'sm-card', style: { cursor: 'default', transform: 'none' } },
+                h('div', { className: 'sm-avatar' }, (s.name[0] || '?').toUpperCase()),
+                h('div', { className: 'sm-card-main' },
+                  h('div', { className: 'sm-name' }, s.name),
+                  h('div', { className: 'sm-desc' }, s.description || '（无描述）')),
+                s.willSkip
+                  ? h('span', { className: 'sm-chip sm-chip-error sm-row-chip' }, '跳过 · ' + (s.reason || '重复'))
+                  : h('span', { className: 'sm-chip sm-chip-success sm-row-chip' }, '可导入'));
+            })),
           importable.length > 0
-            ? h('button', {
-                style: {
-                  width: '100%', padding: '12px', borderRadius: '8px',
-                  border: 'none', background: T.brand, color: '#fff',
-                  fontSize: '14px', fontWeight: '500', cursor: 'pointer',
-                  marginTop: '16px',
-                  opacity: confirming ? '0.6' : '1',
-                },
-                onClick: function () { mode === 'zip' ? handleZipConfirm() : handleGitConfirm(); },
-                disabled: confirming,
-              }, confirming ? '导入中...' : '确认导入 ' + importable.length + ' 个技能')
-            : h('div', {
-                style: {
-                  padding: '12px', borderRadius: '8px',
-                  background: T.bg1, border: '1px solid ' + T.brd1,
-                  fontSize: '13px', color: T.err, textAlign: 'center',
-                  marginTop: '16px',
-                },
-              }, '没有可导入的技能')
-        );
+            ? h('div', { className: 'sm-foot-bar' },
+                h('div', { className: 'sm-foot-hint' }, '已存在的技能与非法名称会被自动跳过。'),
+                h('button', {
+                  className: 'sm-btn sm-btn-primary', onClick: mode === 'zip' ? handleZipConfirm : handleGitConfirm,
+                  disabled: confirming,
+                }, confirming ? h('span', { className: 'sm-spin' }) : h(IcImport),
+                  confirming ? '导入中…' : '确认导入 ' + importable.length + ' 个技能'))
+            : null);
       };
 
-      return h('div', {
-        style: {
-          height: '100%', display: 'flex', flexDirection: 'column',
-          background: T.bg,
-        },
-      },
-        // Header
-        h('div', {
-          style: {
-            display: 'flex', alignItems: 'center', gap: '12px',
-            padding: isMobile ? '12px 16px' : '16px 24px',
-            borderBottom: '1px solid ' + T.brd1,
-            flexShrink: 0,
-          },
-        },
+      return h(SmPage, { toast: props.toast },
+        h('button', { className: 'sm-back', onClick: props.onBack }, h(IcBack), '返回列表'),
+        h('div', { className: 'sm-head', style: { marginBottom: '14px' } },
+          h('div', { className: 'sm-titles' },
+            h('h1', { className: 'sm-title' }, '导入技能'),
+            h('div', { className: 'sm-sub' }, '从 ZIP 包或 Git 仓库批量导入，先扫描预览再确认'))),
+        h('div', { className: 'sm-seg' },
           h('button', {
-            style: {
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '7px 14px', borderRadius: '8px',
-              border: '1px solid ' + T.brd1, background: T.bg1,
-              color: T.lbl1, fontSize: '13px', cursor: 'pointer',
-            },
-            onClick: props.onBack,
-          },
-            h('svg', { width: '15', height: '15', viewBox: '0 0 16 16', fill: 'none' },
-              h('path', { d: 'M10 3L5 8l5 5', stroke: 'currentColor', 'stroke-width': '2', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-            ),
-            '返回'
-          ),
-          h('h2', {
-            style: { fontSize: isMobile ? '16px' : '18px', fontWeight: '600', color: T.lbl1, margin: '0' },
-          }, '导入技能')
-        ),
-        // Mode tabs
-        h('div', {
-          style: {
-            display: 'flex', gap: '0', padding: isMobile ? '12px 16px' : '16px 24px',
-            borderBottom: '1px solid ' + T.brd1, flexShrink: 0,
-          },
-        },
-          h('button', {
-            style: {
-              flex: '1', padding: '10px', borderRadius: '8px',
-              border: '1px solid ' + (mode === 'zip' ? T.brand : T.brd1),
-              background: mode === 'zip' ? T.brand : T.bg1,
-              color: mode === 'zip' ? '#fff' : T.lbl1,
-              fontSize: '13px', fontWeight: '500', cursor: 'pointer',
-            },
-            onClick: function () { setMode('zip'); setScannedSkills(null); },
+            className: 'sm-seg-btn' + (mode === 'zip' ? ' sm-seg-on' : ''),
+            onClick: function () { setMode('zip'); setScanned(null); },
           }, 'ZIP 包'),
           h('button', {
-            style: {
-              flex: '1', padding: '10px', borderRadius: '8px',
-              border: '1px solid ' + (mode === 'git' ? T.brand : T.brd1),
-              background: mode === 'git' ? T.brand : T.bg1,
-              color: mode === 'git' ? '#fff' : T.lbl1,
-              fontSize: '13px', fontWeight: '500', cursor: 'pointer',
-            },
-            onClick: function () { setMode('git'); setScannedSkills(null); },
-          }, 'Git 仓库')
-        ),
-        // Content
-        h('div', {
-          style: {
-            flex: '1', overflowY: 'auto',
-            padding: isMobile ? '16px' : '24px',
-            maxWidth: isMobile ? '100%' : '600px',
-            margin: '0 auto',
-            width: '100%',
-          },
-        },
-          // Scan results (shown after scanning)
-          scannedSkills !== null
-            ? renderScanResults()
-            : mode === 'zip'
-              ? h('div', null,
-                  h('div', {
-                    style: {
-                      border: '2px dashed ' + T.brd2, borderRadius: '12px',
-                      padding: isMobile ? '32px 16px' : '48px 24px',
-                      textAlign: 'center', cursor: 'pointer',
-                      transition: 'border-color 0.15s, background 0.15s',
-                    },
-                    onClick: function () { fileInputRef.current && fileInputRef.current.click(); },
-                    onMouseEnter: function (e) { e.currentTarget.style.borderColor = T.brand; e.currentTarget.style.background = T.bg1; },
-                    onMouseLeave: function (e) { e.currentTarget.style.borderColor = T.brd2; e.currentTarget.style.background = 'transparent'; },
-                  },
-                    h('svg', { width: '40', height: '40', viewBox: '0 0 24 24', fill: 'none', style: { marginBottom: '12px' } },
-                      h('path', { d: 'M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2', stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-                    ),
-                    h('div', { style: { fontSize: '15px', fontWeight: '500', color: T.lbl1, marginBottom: '4px' } }, '点击选择 ZIP 文件'),
-                    h('div', { style: { fontSize: '12px', color: T.lbl2 } }, '支持包含 <name>/SKILL.md 或 <name>.md 的压缩包'),
-                    scanning
-                      ? h('div', { style: { fontSize: '12px', color: T.brand, marginTop: '8px' } }, '扫描中...')
-                      : null,
+            className: 'sm-seg-btn' + (mode === 'git' ? ' sm-seg-on' : ''),
+            onClick: function () { setMode('git'); setScanned(null); },
+          }, 'Git 仓库')),
+        scanned !== null
+          ? renderScan()
+          : mode === 'zip'
+            ? h('div', null,
+                h('div', {
+                  className: 'sm-drop',
+                  onClick: function () { fileInputRef.current && fileInputRef.current.click(); },
+                },
+                  h(IcDoc),
+                  h('div', { className: 'sm-drop-title' }, scanning ? '正在扫描…' : (fileName || '点击选择 ZIP 文件')),
+                  h('div', { className: 'sm-drop-sub' }, '支持包含 <name>/SKILL.md 或 <name>.md 的压缩包，可一次导入多个技能')),
+                h('input', {
+                  ref: fileInputRef, type: 'file', accept: '.zip',
+                  style: { display: 'none' },
+                  onChange: handleFileSelect,
+                }))
+            : h('form', { onSubmit: handleGitScan },
+                h('div', { className: 'sm-form' },
+                  h('div', { className: 'sm-field' },
+                    h('label', { className: 'sm-label' }, 'Git 仓库地址'),
                     h('input', {
-                      ref: fileInputRef, type: 'file', accept: '.zip',
-                      style: { display: 'none' },
-                      onChange: handleFileSelect,
-                    })
-                  ),
-                  h('div', {
-                    style: {
-                      padding: '12px 14px', borderRadius: '8px',
-                      background: T.bg1, border: '1px solid ' + T.brd1,
-                      fontSize: '12px', color: T.lbl2, lineHeight: '1.6',
-                      marginTop: '16px',
-                    },
-                  },
-                    'ZIP 包内可以包含多个技能。选择文件后先扫描，列出找到的技能，确认后再导入。已存在的技能会被跳过。'
-                  )
-                )
-              : h('form', { onSubmit: handleGitScan },
-                  h('div', { style: { marginBottom: '16px' } },
-                    h('label', {
-                      style: {
-                        display: 'block', fontSize: '12px', fontWeight: '600',
-                        color: T.lbl2, marginBottom: '6px',
-                        textTransform: 'uppercase', letterSpacing: '0.5px',
-                      },
-                    }, 'Git 仓库地址'),
-                    h('input', {
-                      style: inputStyle,
+                      className: 'sm-input',
                       type: 'text', placeholder: 'https://github.com/user/repo.git',
                       value: gitUrl,
                       onChange: function (e) { setGitUrl(e.target.value); },
-                    })
-                  ),
-                  h('div', { style: { marginBottom: '16px' } },
-                    h('label', {
-                      style: {
-                        display: 'block', fontSize: '12px', fontWeight: '600',
-                        color: T.lbl2, marginBottom: '6px',
-                        textTransform: 'uppercase', letterSpacing: '0.5px',
-                      },
-                    }, '子目录 (可选)'),
+                    })),
+                  h('div', { className: 'sm-field' },
+                    h('label', { className: 'sm-label' }, '子目录',
+                      h('span', { className: 'sm-label-hint' }, '可选 · 留空扫描仓库根目录')),
                     h('input', {
-                      style: inputStyle,
-                      type: 'text', placeholder: 'skills/my-skill  (留空则扫描仓库根目录)',
+                      className: 'sm-input',
+                      type: 'text', placeholder: 'skills/my-skill',
                       value: gitSubdir,
                       onChange: function (e) { setGitSubdir(e.target.value); },
-                    })
-                  ),
-                  h('div', {
-                    style: {
-                      padding: '12px 14px', borderRadius: '8px',
-                      background: T.bg1, border: '1px solid ' + T.brd1,
-                      fontSize: '12px', color: T.lbl2, lineHeight: '1.6',
-                      marginBottom: '20px',
-                    },
-                  },
-                    '输入 Git 仓库地址，先扫描列出找到的技能，确认后再导入。可选填写子目录路径。'
-                  ),
-                  h('button', {
-                    style: {
-                      padding: '10px 28px', borderRadius: '8px',
-                      border: 'none', background: T.brand, color: '#fff',
-                      fontSize: '14px', fontWeight: '500', cursor: 'pointer',
-                      opacity: scanning ? '0.6' : '1',
-                    },
-                    type: 'submit', disabled: scanning,
-                  }, scanning ? '扫描中...' : '扫描技能')
-                )
-        )
-      );
+                    })),
+                  h('div', { className: 'sm-foot' },
+                    h('div', { className: 'sm-foot-hint' }, '先扫描列出仓库中的技能，确认后再导入。'),
+                    h('button', {
+                      type: 'submit', className: 'sm-btn sm-btn-primary', disabled: scanning,
+                    }, scanning ? h('span', { className: 'sm-spin' }) : h(IcSearch),
+                      scanning ? '扫描中…' : '扫描技能')))));
     }
 
-    // ── Main panel ────────────────────────────────────────────────
+    // ── Main panel ──────────────────────────────────────────────
 
     function SkillManagerPanel() {
       var [skills, setSkills] = useState([]);
       var [loading, setLoading] = useState(true);
       var [toast, setToast] = useState(null);
-      var [view, setView] = useState('list'); // 'list', 'detail', 'create', 'import'
+      var [view, setView] = useState('list'); // 'list' | 'detail' | 'create' | 'import'
       var [selectedSkill, setSelectedSkill] = useState(null);
-      var [pendingDelete, setPendingDelete] = useState(null); // { dir, name } or null
-      var isMobile = useIsMobile();
+      var [pendingDelete, setPendingDelete] = useState(null); // { dir, name } | null
+      var [query, setQuery] = useState('');
+      var toastTimer = useRef(null);
+
+      var showToast = useCallback(function (msg, kind) {
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        setToast({ msg: msg, kind: kind || 'success' });
+        toastTimer.current = setTimeout(function () { setToast(null); }, 2600);
+      }, []);
 
       var refresh = useCallback(async function () {
         setLoading(true);
         try {
-          var list = await SM_API.list();
-          setSkills(list);
+          setSkills(await SM_API.list());
         } catch (e) {
-          setToast('加载技能失败: ' + e.message);
+          showToast('加载技能失败: ' + e.message, 'error');
         }
         setLoading(false);
-      }, []);
+      }, [showToast]);
 
       useEffect(function () { refresh(); }, [refresh]);
 
-      var showToast = function (msg) {
-        setToast(msg);
-        setTimeout(function () { setToast(null); }, 3000);
-      };
-
-      var handleDelete = async function (dir, name) {
+      var handleDelete = useCallback(async function (dir, name) {
         try {
           var result = await SM_API.delete(dir, name);
           if (result.ok) {
             showToast('已删除技能 "' + name + '"');
             refresh();
           } else {
-            showToast('删除失败: ' + result.error);
+            showToast('删除失败: ' + result.error, 'error');
           }
         } catch (e) {
-          showToast('删除失败: ' + e.message);
+          showToast('删除失败: ' + e.message, 'error');
         }
-      };
+      }, [showToast, refresh]);
 
-      var dshSkills = skills.filter(function (s) { return s.directory === 'dsh'; });
-      var agentSkills = skills.filter(function (s) { return s.directory === 'agent'; });
+      var q = query.trim().toLowerCase();
+      function matches(s) {
+        return !q || s.name.toLowerCase().indexOf(q) !== -1 || (s.description || '').toLowerCase().indexOf(q) !== -1;
+      }
+      var dshSkills = skills.filter(function (s) { return s.directory === 'dsh' && matches(s); });
+      var agentSkills = skills.filter(function (s) { return s.directory === 'agent' && matches(s); });
 
-      // ── renderSection helper ──
-      function renderSection(title, list, dir) {
-        var sectionTitle = h('div', {
-          style: {
-            display: 'flex', alignItems: 'center', gap: '8px',
-            fontSize: '12px', fontWeight: '600', color: T.lbl2,
-            textTransform: 'uppercase', letterSpacing: '0.6px',
-            marginBottom: '10px',
-          },
-        },
-          h('span', {
-            style: {
-              width: '8px', height: '8px', borderRadius: '50%',
-              background: dir === 'dsh' ? T.brand : T.idle,
-            },
-          }),
-          title + ' (' + list.length + ')'
-        );
-
-        if (list.length === 0) {
-          return h('div', { style: { marginBottom: '20px' } },
-            sectionTitle,
-            h('div', {
-              style: {
-                fontSize: '13px', color: T.lbl2, padding: '12px 14px',
-                fontStyle: 'italic', borderRadius: '8px',
-                background: T.bg1, border: '1px dashed ' + T.brd1,
-              },
-            }, '暂无技能')
-          );
-        }
-
-        var items = list.map(function (s, i) {
-          return h('div', {
-            key: dir + '-' + s.name + '-' + i,
-            style: {
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              padding: isMobile ? '12px 14px' : '14px 18px',
-              borderRadius: '10px', marginBottom: '6px',
-              background: T.bg1, border: '1px solid ' + T.brd1,
-              cursor: 'pointer', transition: 'border-color 0.15s, background 0.15s',
-            },
-            onClick: function () { setSelectedSkill(s); setView('detail'); },
-            onMouseEnter: function (e) { e.currentTarget.style.borderColor = T.brd2; e.currentTarget.style.background = T.bg2; },
-            onMouseLeave: function (e) { e.currentTarget.style.borderColor = T.brd1; e.currentTarget.style.background = T.bg1; },
-          },
-            h('div', { style: { flex: '1', minWidth: '0' } },
-              h('div', {
-                style: {
-                  fontSize: isMobile ? '13px' : '14px', fontWeight: '500',
-                  color: T.lbl1, marginBottom: '3px',
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                },
-              }, s.name),
-              h('div', {
-                style: {
-                  fontSize: '12px', color: T.lbl2,
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                },
-              }, s.description || '(无描述)')
-            ),
-            h('button', {
-              style: {
-                background: 'none', border: '1px solid ' + T.brd2,
-                borderRadius: '7px', padding: '5px 10px', cursor: 'pointer',
-                fontSize: '12px', color: T.err, whiteSpace: 'nowrap',
-                flexShrink: 0, opacity: '0.6', transition: 'opacity 0.15s',
-              },
-              onClick: function (e) { e.stopPropagation(); setPendingDelete({ dir: dir, name: s.name }); },
-            }, '删除')
-          );
-        });
-
-        return h('div', { style: { marginBottom: '20px' } }, sectionTitle, items);
+      function renderSection(title, list, dir, writable) {
+        return h('div', { className: 'sm-section', key: dir },
+          h('div', { className: 'sm-sec-head' },
+            h('span', { className: 'sm-sec-title' }, title),
+            h('span', { className: 'sm-count' }, String(list.length)),
+            h('span', { style: { flex: '1' } }),
+            h('span', { className: 'sm-chip ' + (writable ? 'sm-chip-success' : 'sm-chip-idle') }, writable ? '可写' : '只读')),
+          loading
+            ? h('div', null,
+                h('div', { className: 'sm-skel' }),
+                h('div', { className: 'sm-skel' }),
+                h('div', { className: 'sm-skel' }))
+            : list.length === 0
+              ? h('div', { className: 'sm-empty' },
+                  h('div', null, q ? '无匹配技能' : '暂无技能'),
+                  h('div', { className: 'sm-empty-sub' },
+                    q ? '换个关键词试试'
+                      : writable ? '点击右上角「创建技能」或「导入技能」开始'
+                        : '该目录由外部工具维护，插件仅提供只读查看'))
+              : h('div', { className: 'sm-list' },
+                  list.map(function (s, i) {
+                    return h('div', {
+                      key: dir + '-' + s.name + '-' + i,
+                      className: 'sm-card',
+                      onClick: function () { setSelectedSkill(s); setView('detail'); },
+                    },
+                      h('div', { className: 'sm-avatar' + (dir === 'dsh' ? '' : ' sm-avatar-agent') }, (s.name[0] || '?').toUpperCase()),
+                      h('div', { className: 'sm-card-main' },
+                        h('div', { className: 'sm-name' }, s.name),
+                        h('div', { className: 'sm-desc' }, s.description || '（无描述）')),
+                      writable
+                        ? h('button', {
+                            className: 'sm-del',
+                            title: '删除技能',
+                            onClick: function (e) { e.stopPropagation(); setPendingDelete({ dir: dir, name: s.name }); },
+                          }, h(IcTrash), '删除')
+                        : null,
+                      h(IcChevron));
+                  })));
       }
 
       // ── Detail view ──
       if (view === 'detail' && selectedSkill) {
-        var detailPending = pendingDelete && pendingDelete.name === selectedSkill.name
-          ? pendingDelete
-          : null;
-        return h('div', null,
-          h(SkillDetailView, {
-            skill: selectedSkill, isMobile: isMobile,
-            onBack: function () { setView('list'); setPendingDelete(null); },
-            onDelete: function (s) { setPendingDelete({ dir: s.directory, name: s.name }); },
-            pendingDelete: detailPending,
-            onCancelDelete: function () { setPendingDelete(null); },
-            onConfirmDelete: function () {
-              var pd = pendingDelete;
-              setPendingDelete(null);
-              handleDelete(pd.dir, pd.name);
-              setView('list');
-            },
-          }),
-          toast ? h('div', { style: toastStyle, key: 'toast' }, toast) : null
-        );
+        var detailConfirming = pendingDelete !== null
+          && pendingDelete.name === selectedSkill.name
+          && pendingDelete.dir === selectedSkill.directory;
+        return h(SkillDetailView, {
+          skill: selectedSkill,
+          pendingDelete: detailConfirming ? pendingDelete : null,
+          toast: toast,
+          onBack: function () { setView('list'); setPendingDelete(null); },
+          onToast: showToast,
+          onRequestDelete: function () { setPendingDelete({ dir: selectedSkill.directory, name: selectedSkill.name }); },
+          onCancelDelete: function () { setPendingDelete(null); },
+          onConfirmDelete: function () {
+            var pd = pendingDelete;
+            setPendingDelete(null);
+            handleDelete(pd.dir, pd.name);
+            setView('list');
+          },
+        });
       }
 
       // ── Manual create view ──
       if (view === 'create') {
-        return h('div', null,
-          h(ManualCreateView, {
-            isMobile: isMobile,
-            onBack: function () { setView('list'); },
-            onDone: function () { setView('list'); refresh(); },
-            onToast: showToast,
-          }),
-          toast ? h('div', { style: toastStyle, key: 'toast' }, toast) : null
-        );
+        return h(ManualCreateView, {
+          toast: toast,
+          onBack: function () { setView('list'); },
+          onDone: function () { setView('list'); refresh(); },
+          onToast: showToast,
+        });
       }
 
       // ── Import view ──
       if (view === 'import') {
-        return h('div', null,
-          h(ImportView, {
-            isMobile: isMobile,
-            onBack: function () { setView('list'); },
-            onDone: function () { setView('list'); refresh(); },
-            onToast: showToast,
-          }),
-          toast ? h('div', { style: toastStyle, key: 'toast' }, toast) : null
-        );
+        return h(ImportView, {
+          toast: toast,
+          onBack: function () { setView('list'); },
+          onDone: function () { setView('list'); refresh(); },
+          onToast: showToast,
+        });
       }
 
       // ── List view ──
-      return h('div', {
-        style: {
-          height: '100%', display: 'flex', flexDirection: 'column',
-          background: T.bg,
-        },
-      },
-        // Header
-        h('div', {
-          style: {
-            padding: isMobile ? '14px 16px' : '18px 24px',
-            borderBottom: '1px solid ' + T.brd1, flexShrink: 0,
-          },
-        },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' } },
-            h('div', {
-              style: {
-                width: '32px', height: '32px', borderRadius: '8px',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                background: T.brand,
-              },
-            },
-              h('svg', { width: '18', height: '18', viewBox: '0 0 24 24', fill: 'none' },
-                h('path', {
-                  d: 'M12 2L4 5v6c0 5 3.5 9.5 8 11 4.5-1.5 8-6 8-11V5l-8-3z',
-                  stroke: '#fff', 'stroke-width': '1.5', fill: 'none',
-                })
-              )
-            ),
-            h('h2', {
-              style: { fontSize: isMobile ? '16px' : '18px', fontWeight: '600', color: T.lbl1, margin: '0' },
-            }, '技能管理器')
-          ),
-          // Two action buttons
-          h('div', { style: { display: 'flex', gap: '8px' } },
-            h('button', {
-              style: {
-                flex: '1', padding: '9px 12px', borderRadius: '8px',
-                border: '1px solid ' + T.brd1, background: T.bg1,
-                color: T.lbl1, fontSize: '13px', fontWeight: '500', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
-              },
-              onClick: function () { setView('create'); },
-            },
-              h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none' },
-                h('path', { d: 'M8 3v10M3 8h10', stroke: 'currentColor', 'stroke-width': '2', fill: 'none', 'stroke-linecap': 'round' })
-              ),
-              '手写技能'
-            ),
-            h('button', {
-              style: {
-                flex: '1', padding: '9px 12px', borderRadius: '8px',
-                border: '1px solid ' + T.brd1, background: T.bg1,
-                color: T.lbl1, fontSize: '13px', fontWeight: '500', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
-              },
-              onClick: function () { setView('import'); },
-            },
-              h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none' },
-                h('path', { d: 'M8 1v10m0 0L5 8m3 3l3-3M3 13v2h10v-2', stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-              ),
-              '导入技能'
-            )
-          )
-        ),
-        // Body
-        h('div', {
-          style: {
-            flex: '1', overflowY: 'auto',
-            padding: isMobile ? '16px' : '20px 24px',
-          },
-        },
-          loading
-            ? h('div', { style: { fontSize: '13px', color: T.lbl2, textAlign: 'center', padding: '40px 0' } }, '加载中...')
-            : [
-                renderSection('DSH 技能', dshSkills, 'dsh'),
-                renderSection('Agent 技能', agentSkills, 'agent'),
-              ]
-        ),
-        // Delete confirmation bar
+      return h(SmPage, { toast: toast },
+        h('div', { className: 'sm-head' },
+          h('div', { className: 'sm-logo' }, h(IcShield)),
+          h('div', { className: 'sm-titles' },
+            h('h1', { className: 'sm-title' }, '技能管理器'),
+            h('div', { className: 'sm-sub' },
+              loading && skills.length === 0
+                ? '正在读取技能目录…'
+                : '管理 DSH 与 Agent 技能目录 · 共 ' + skills.length + ' 个技能')),
+          h('div', { className: 'sm-actions' },
+            h('button', { className: 'sm-btn sm-btn-ghost', onClick: function () { setView('import'); } }, h(IcImport), '导入'),
+            h('button', { className: 'sm-btn sm-btn-primary', onClick: function () { setView('create'); } }, h(IcPlus), '创建技能'))),
+        skills.length > 0
+          ? h('div', { className: 'sm-search' },
+              h(IcSearch),
+              h('input', {
+                type: 'text', placeholder: '搜索技能名称或描述…', value: query,
+                onChange: function (e) { setQuery(e.target.value); },
+              }))
+          : null,
+        renderSection('DSH 技能目录', dshSkills, 'dsh', true),
+        renderSection('Agent 技能目录', agentSkills, 'agent', false),
         pendingDelete
-          ? h('div', {
-              style: {
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
-                padding: isMobile ? '12px 16px' : '14px 24px',
-                borderTop: '1px solid ' + T.brd1, flexShrink: 0,
-                background: T.bg2,
-              },
-            },
-              h('div', { style: { flex: '1', minWidth: '0' } },
-                h('div', {
-                  style: { fontSize: '13px', fontWeight: '500', color: T.lbl1, marginBottom: '2px' },
-                }, '确认删除技能 "' + pendingDelete.name + '"?'),
-                h('div', {
-                  style: { fontSize: '11px', color: T.lbl2 },
-                }, '此操作不可撤销')
-              ),
-              h('div', { style: { display: 'flex', gap: '8px', flexShrink: '0' } },
+          ? h('div', { className: 'sm-confirm' },
+              h('div', { className: 'sm-confirm-main' },
+                h('div', { className: 'sm-confirm-title' }, '删除技能 "' + pendingDelete.name + '"？'),
+                h('div', { className: 'sm-confirm-sub' }, '此操作不可撤销')),
+              h('div', { className: 'sm-danger-actions' },
+                h('button', { className: 'sm-btn sm-btn-ghost', onClick: function () { setPendingDelete(null); } }, '取消'),
                 h('button', {
-                  style: {
-                    padding: '7px 16px', borderRadius: '7px',
-                    border: '1px solid ' + T.brd1, background: T.bg1,
-                    color: T.lbl1, fontSize: '13px', cursor: 'pointer',
-                  },
-                  onClick: function () { setPendingDelete(null); },
-                }, '取消'),
-                h('button', {
-                  style: {
-                    padding: '7px 16px', borderRadius: '7px',
-                    border: 'none', background: T.err, color: '#fff',
-                    fontSize: '13px', fontWeight: '500', cursor: 'pointer',
-                  },
+                  className: 'sm-btn sm-btn-danger-solid',
                   onClick: function () {
                     var pd = pendingDelete;
                     setPendingDelete(null);
                     handleDelete(pd.dir, pd.name);
                   },
-                }, '确认删除')
-              )
-            )
-          : null,
-        // Toast
-        toast ? h('div', { style: toastStyle, key: 'toast' }, toast) : null
-      );
+                }, h(IcTrash), '确认删除')))
+          : null);
     }
 
     // ══════════════════════════════════════════════════════════════
