@@ -325,7 +325,7 @@ window.__ModuleLoader__.load({
     function ManualCreateView(props) {
       var [name, setName] = useState('');
       var [description, setDescription] = useState('');
-      var [body, setBody] = useState('---\nname: \ndescription: \n---\n\n');
+      var [body, setBody] = useState('');
       var [creating, setCreating] = useState(false);
       var [touched, setTouched] = useState(false);
 
