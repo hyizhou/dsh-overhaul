@@ -15,8 +15,13 @@
  * client.js（exactPackageSpecifier 对子路径行返回 undefined、静默跳过）。
  * 没有这一行，整个包的前端 UI 都不会下发——宿主路由照常、页面却什么都
  * 不显示，且无任何报错。
+ *
+ * 同时包根行在整包启用期间始终存活，用来挂载 Login Hider 的 Host 侧
+ * `plugin-manager/operation` 协调器（惰性 inject pluginManager，不阻塞包根激活）。
  */
 
-export function apply() {
-  // dsh_oh 的功能点见 features/ 下各子路径插件；包根无行为，仅作 client 发现锚点。
+import { attachLoginHiderCoordinator } from './features/login-hider/sync.js';
+
+export function apply(ctx) {
+  attachLoginHiderCoordinator(ctx);
 }

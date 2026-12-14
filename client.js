@@ -9,8 +9,9 @@
  * Client 周期期探测各功能点的 Host 路由是否存活：
  *   - /skill-manager/list            存活 → 挂载侧栏“技能”面板图标 + 主栏管理面板
  *   - /api/float-monitor/snapshot    存活 → 挂载 shell.overlay 半透明资源胶囊浮窗
- *   - /api/login-hider/ping          存活 → 禁用宿主 ui-settings-account；消失 → 恢复
- * （Girlfriend 预设为纯 Host 侧功能点，无需探测）
+ * （Girlfriend 预设与 Login Hider 均为纯 Host 侧功能点，无需 Client 探测——
+ *   Login Hider 的宿主插件翻转由包根 index.js 挂载的 features/login-hider/sync.js
+ *   监听 plugin-manager/operation 完成，不再依赖浏览器页面）
  * 组件开关翻转（路由出现/消失）后，页面会在数秒内自动挂载/卸载对应 UI。
  */
 
@@ -19,7 +20,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useState, useEffect, useCallback, useRef, useMemo } = React;
+    const { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } = React;
 
     const FEATURES_POLL_MS = 5000;
 
@@ -835,7 +836,7 @@ window.__ModuleLoader__.load({
       } catch (error) {
         // 重复注册等竞态只降级为告警，不拖垮本模块的其余功能。
         console.warn('[dsh-oh] skill-manager UI 注册失败:', error);
-        return function () {};
+        return null; // null = 未挂载，对账循环下一轮探测会重试
       }
     }
 
@@ -854,16 +855,16 @@ window.__ModuleLoader__.load({
     const FM_POLL_MS = 2500;
     const FM_NARROW = '(max-width: 767px)';
     const FM_POS_KEY = 'dsh-float-monitor:pos';
-    // The capsule and the expanded panel share one stored position but have
-    // very different sizes: dragging clamps to the element being dragged
-    // (so the capsule can reach the screen edges), while the expanded
-    // panel renders at a display-clamped position that keeps it fully
-    // on screen.
+    // Single floating window with two shapes (collapsed capsule ↔ expanded card).
+    // Expanding morphs the capsule container in-place; dragging either shape
+    // moves the same window and updates the single persisted position.
     const FM_PANEL_W = 300;
-    const FM_PANEL_H = 460;
-    /** Safety timeout for the close transition; slightly above the CSS
-     *  duration so the panel unmounts even if transitionend never fires. */
-    const FM_LEAVE_MS = 260;
+    const FM_PANEL_MARGIN = 8;
+    /** Morph transition durations (ms); JS fallback timers add a small buffer
+     *  so the state machine settles even if transitionend does not fire. */
+    const FM_EXPAND_MS = 240;
+    const FM_COLLAPSE_MS = 200;
+    const FM_LEAVE_MS = 260; // mobile sheet close safety timeout
     /** Collapsed capsule (free-floating): two 28px gauges side by side. */
     const FM_CAPSULE_W = 68;
     const FM_CAPSULE_H = 36;
@@ -982,6 +983,25 @@ window.__ModuleLoader__.load({
       return { w: FM_CAPSULE_W, h: FM_CAPSULE_H };
     }
 
+    function fmPrefersReducedMotion() {
+      return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    }
+
+    /** Sum horizontal/vertical border thickness on an element (handles 1x & 2x DPR). */
+    function fmBorderBox(el) {
+      if (!el) return { bw: 2, bh: 2 };
+      const cs = getComputedStyle(el);
+      return {
+        bw: (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0),
+        bh: (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0),
+      };
+    }
+
+    function fmPanelWidth() {
+      const b = fmBounds();
+      return Math.max(200, Math.min(FM_PANEL_W, b.right - b.left - FM_PANEL_MARGIN * 2));
+    }
+
     /** Clamp a (x, y) origin so a box of w×h stays fully inside bounds. */
     function fmClampBox(x, y, w, h) {
       const b = fmBounds();
@@ -989,6 +1009,90 @@ window.__ModuleLoader__.load({
         x: Math.max(b.left, Math.min(x, Math.max(b.left, b.right - w))),
         y: Math.max(b.top, Math.min(y, Math.max(b.top, b.bottom - h))),
       };
+    }
+
+    /** Usable origin range for the expanded window inside viewport bounds. */
+    function fmPanelRange(panelW, panelH) {
+      const b = fmBounds();
+      const padX = Math.min(FM_PANEL_MARGIN, Math.max(0, Math.floor((b.right - b.left - panelW) / 2)));
+      const padY = Math.min(FM_PANEL_MARGIN, Math.max(0, Math.floor((b.bottom - b.top - panelH) / 2)));
+      const minX = b.left + padX;
+      const maxX = Math.max(minX, b.right - padX - panelW);
+      const minY = b.top + padY;
+      const maxY = Math.max(minY, b.bottom - padY - panelH);
+      return { minX, maxX, minY, maxY };
+    }
+
+    /** Clamp an expanded window origin so it stays comfortably on screen. */
+    function fmClampPanel(x, y, panelW, panelH) {
+      const r = fmPanelRange(panelW, panelH);
+      return {
+        x: Math.round(Math.max(r.minX, Math.min(x, r.maxX))),
+        y: Math.round(Math.max(r.minY, Math.min(y, r.maxY))),
+      };
+    }
+
+    /** Exact pixel rect of a collapsed capsule at `capsulePos`. */
+    function fmCapsuleRect(capsulePos) {
+      const size = fmCapsuleSize(capsulePos?.dock ?? null);
+      const b = fmBounds();
+      const x = capsulePos ? capsulePos.x : b.right - size.w;
+      const y = capsulePos ? capsulePos.y : b.bottom - size.h;
+      return { x, y, w: size.w, h: size.h };
+    }
+
+    /**
+     * Derive the expanded window's rect from the collapsed capsule's position.
+     *
+     * Maps the capsule's relative position within its usable viewport range
+     * linearly onto the expanded window's usable range:
+     *   - corners → expands inward from that corner
+     *   - edge midpoints → expands inward, centred along that edge
+     *   - viewport centre → expands symmetrically around itself
+     *
+     * Continuous across the whole viewport, keeps the capsule inside/hugged
+     * by the expanded box, and has an exact round-trip inverse.
+     */
+    function fmPanelRectFromCapsule(capsulePos, panelW, panelH) {
+      const b = fmBounds();
+      const cap = fmCapsuleSize(capsulePos?.dock ?? null);
+      const cMinX = b.left;
+      const cMaxX = Math.max(cMinX, b.right - cap.w);
+      const cMinY = b.top;
+      const cMaxY = Math.max(cMinY, b.bottom - cap.h);
+      const cx = capsulePos ? Math.max(cMinX, Math.min(capsulePos.x, cMaxX)) : cMaxX;
+      const cy = capsulePos ? Math.max(cMinY, Math.min(capsulePos.y, cMaxY)) : cMaxY;
+      const tx = cMaxX > cMinX ? (cx - cMinX) / (cMaxX - cMinX) : 0.5;
+      const ty = cMaxY > cMinY ? (cy - cMinY) / (cMaxY - cMinY) : 0.5;
+      const pr = fmPanelRange(panelW, panelH);
+      return {
+        x: Math.round(pr.minX + tx * (pr.maxX - pr.minX)),
+        y: Math.round(pr.minY + ty * (pr.maxY - pr.minY)),
+        w: panelW,
+        h: panelH,
+      };
+    }
+
+    /**
+     * Inverse of fmPanelRectFromCapsule: after dragging the expanded window,
+     * derive the matching capsule position (and edge dock, if near an edge) so
+     * collapsing folds the window down right where the user moved it.
+     */
+    function fmCapsulePosFromPanel(panelRect, fallbackPos) {
+      const b = fmBounds();
+      const cap = fmCapsuleSize(null);
+      const pr = fmPanelRange(panelRect.w, panelRect.h);
+      const cMinX = b.left;
+      const cMaxX = Math.max(cMinX, b.right - cap.w);
+      const cMinY = b.top;
+      const cMaxY = Math.max(cMinY, b.bottom - cap.h);
+      const x = pr.maxX > pr.minX
+        ? Math.round(cMinX + Math.max(0, Math.min(1, (panelRect.x - pr.minX) / (pr.maxX - pr.minX))) * (cMaxX - cMinX))
+        : (fallbackPos?.x ?? cMaxX);
+      const y = pr.maxY > pr.minY
+        ? Math.round(cMinY + Math.max(0, Math.min(1, (panelRect.y - pr.minY) / (pr.maxY - pr.minY))) * (cMaxY - cMinY))
+        : (fallbackPos?.y ?? cMaxY);
+      return fmResolveDrop(x, y);
     }
 
     /**
@@ -1127,40 +1231,8 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /**
-     * Collapsed capsule: two ring gauges side by side (CPU, memory), no
-     * digits. Docked shapes only change arrangement and which corners are
-     * square; the gauges themselves are identical.
-     *   free           — pill, gauges in a row
-     *   docked top/bot — flat strip, gauges in a row
-     *   docked left/rt — slim strip, gauges stacked
-     */
-    function FmCapsule({ sample, t, aria, onActivate, drag, dock }) {
-      const cpu = sample?.cpu;
-      const mem = sample?.mem?.percent;
-      const cls = ['fm-capsule'];
-      if (dock) cls.push('fm-capsule-docked', `fm-dock-${dock}`);
-      else cls.push('fm-capsule-free');
-      return h('div', {
-        className: cls.join(' '),
-        role: 'button',
-        tabIndex: 0,
-        'aria-label': aria,
-        ...drag,
-        onKeyDown: (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onActivate();
-          }
-        },
-      },
-        h(FmGauge, { kind: 'cpu', pct: cpu, label: t('cpu') }),
-        h(FmGauge, { kind: 'mem', pct: mem, label: t('memory') }),
-      );
-    }
-
-    /** Expanded detail panel (desktop floating card / mobile bottom sheet). */
-    function FmPanel({ sample, history, t, mobile, stale, phase, onCollapse, drag }) {
+    /** Expanded resource detail contents, shared by desktop morph card and mobile sheet. */
+    function FmPanelBody({ sample, history, t, mobile, stale, onCollapse, drag }) {
       const s = sample;
       const row = (label, value, pct) => h('div', { className: 'fm-row' },
         h('div', { className: 'fm-row-head' },
@@ -1175,14 +1247,7 @@ window.__ModuleLoader__.load({
               style: { width: `${Math.max(0, Math.min(100, pct))}%`, background: fmBarColor(pct) },
             })),
       );
-      const panelCls = [
-        'fm-panel',
-        mobile ? 'fm-panel-sheet' : '',
-        `fm-panel-${phase}`,
-      ].filter(Boolean).join(' ');
-      const panel = h('div', {
-        className: panelCls,
-      },
+      return h('div', { className: 'fm-panel-inner' },
         h('div', { className: 'fm-panel-head', ...(mobile ? {} : drag) },
           h('span', { className: 'fm-panel-title' }, t('title')),
           stale ? h('span', { className: 'fm-stale' }, t('stale')) : null,
@@ -1224,33 +1289,23 @@ window.__ModuleLoader__.load({
           )
           : h('div', { className: 'fm-empty' }, t('noData')),
       );
-
-      // Mobile: a full-screen transparent backdrop closes the sheet on tap.
-      // It carries the same phase class so it fades with the sheet.
-      if (!mobile) return panel;
-      return h('div', { className: `fm-sheet-wrap fm-sheet-${phase}` },
-        h('div', {
-          className: 'fm-sheet-backdrop',
-          'aria-hidden': true,
-          onClick: onCollapse,
-        }),
-        panel,
-      );
     }
 
     function FloatMonitor(props) {
       const t = props.t;
       const [sample, setSample] = useState(null);
       const [history, setHistory] = useState([]);
-      // User intent: the panel should be open. The DOM presence is `mounted`,
-      // which lags `expanded` by the leave transition so closing can animate.
+      // User intent: expanded vs collapsed.
       const [expanded, setExpanded] = useState(false);
-      const [mounted, setMounted] = useState(false);
-      // 'entering' → (next frame) 'entered' → on close 'leaving' → unmount.
-      const [phase, setPhase] = useState('entered');
-      // True once the user has dragged the expanded panel's head; the panel
-      // then follows `pos` instead of the top-centred default. Reset on open.
-      const [panelMoved, setPanelMoved] = useState(false);
+      // Desktop single-window morph state machine:
+      // 'collapsed' → 'pre-expand' → 'expanding' → 'expanded' → 'pre-collapse' → 'collapsing' → 'collapsed'
+      const [deskPhase, setDeskPhase] = useState('collapsed');
+      const [morphBox, setMorphBox] = useState(null);
+      const [morphInnerW, setMorphInnerW] = useState(FM_PANEL_W - 2);
+      const [panelRect, setPanelRect] = useState(null);
+      // Mobile bottom-sheet presence and phase (narrow viewports only).
+      const [mobileMounted, setMobileMounted] = useState(false);
+      const [mobilePhase, setMobilePhase] = useState('entered');
       const [stale, setStale] = useState(false);
       // Restored position, or the default: docked flush at the bottom-right
       // corner (as if the user had dropped it there). Resolved lazily so the
@@ -1267,6 +1322,23 @@ window.__ModuleLoader__.load({
         () => typeof window !== 'undefined' && window.matchMedia?.(FM_NARROW)?.matches,
       );
       const drag = useRef(null);
+      const shellRef = useRef(null);
+      const panelInnerRef = useRef(null);
+      const posRef = useRef(pos);
+      posRef.current = pos;
+      const panelRectRef = useRef(panelRect);
+      panelRectRef.current = panelRect;
+      const deskPhaseRef = useRef(deskPhase);
+      deskPhaseRef.current = deskPhase;
+      // True once the user has dragged the currently expanded window;
+      // untouched panels keep their exact original capsule dock/pos on close.
+      const panelDraggedRef = useRef(false);
+      // Dock shape classes preserved across the morph start/end frames.
+      const expandStartDockRef = useRef(null);
+      const collapseDockRef = useRef(null);
+      const collapseTargetRef = useRef(null);
+      const narrowRef = useRef(narrow);
+      narrowRef.current = narrow;
 
       // Narrow-viewport tracking + position clamping on resize.
       useEffect(() => {
@@ -1274,15 +1346,11 @@ window.__ModuleLoader__.load({
         const onMq = () => setNarrow(mq?.matches ?? false);
         mq?.addEventListener?.('change', onMq);
         const onResize = () => {
+          let latestPos = posRef.current;
           setPos((p) => {
             if (!p) return p;
-            // Keep the capsule (which renders at the stored position when
-            // collapsed) inside the viewport; the expanded panel clamps
-            // its own display position separately. A docked capsule re-hugs
-            // its edge at the new viewport width.
             const next = p.dock
               ? (() => {
-                  // Docked: re-hug the same edge at the new viewport size.
                   const o = fmDockOrigin(p.dock, p.x, p.y);
                   return { x: o.x, y: o.y, dock: p.dock };
                 })()
@@ -1290,8 +1358,24 @@ window.__ModuleLoader__.load({
                   const c = fmClampBox(p.x, p.y, FM_CAPSULE_W, FM_CAPSULE_H);
                   return { x: c.x, y: c.y, dock: null };
                 })();
+            latestPos = next;
             return next.x === p.x && next.y === p.y && next.dock === p.dock ? p : next;
           });
+          if (!narrowRef.current && deskPhaseRef.current === 'expanded') {
+            const el = shellRef.current;
+            const w = fmPanelWidth();
+            const h = el?.offsetHeight || panelRectRef.current?.h || 340;
+            setPanelRect((prev) => {
+              if (!prev) return prev;
+              const next = panelDraggedRef.current
+                ? { ...fmClampPanel(prev.x, prev.y, w, h), w, h }
+                : fmPanelRectFromCapsule(latestPos, w, h);
+              panelRectRef.current = next;
+              return next.x === prev.x && next.y === prev.y && next.w === prev.w && next.h === prev.h
+                ? prev
+                : next;
+            });
+          }
         };
         window.addEventListener('resize', onResize);
         return () => {
@@ -1359,33 +1443,32 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('keydown', onKey);
       }, []);
 
-      // Pointer-drag: capture, move the fixed box under the pointer,
-      // clamp to the viewport using the DRAGGED element's own size, so the
-      // capsule can reach the screen edges. A still pointer is a tap.
-      //
-      // Edge docking: while dragging, the capsule is treated as its FREE
-      // size so the pointer maths is stable; the drop is then resolved by
-      // fmResolveDrop (snap to an edge within range, else stay free). A
-      // docked capsule that is dragged more than FM_UNDOCK_DIST away from
-      // its edge becomes free again.
+      // Pointer-drag shared by the collapsed shell and the expanded head.
+      // Dragging either shape moves the same floating window; dragging the
+      // expanded head updates the persisted capsule position on drop so
+      // collapsing folds down in-place where the user placed the window.
       const beginDrag = useCallback((e) => {
         if (e.button !== undefined && e.button !== 0) return;
         // Never start a drag on a control: keep its click intact.
         if (e.target?.closest?.('button, a, input, textarea, select')) return;
         const rect = e.currentTarget.getBoundingClientRect();
-        // Dragging the expanded panel's head must clamp to the whole PANEL
-        // box, not the head bar's own size, or the panel would slide off.
         const isPanelHead = e.currentTarget.classList?.contains('fm-panel-head');
-        const isCapsule = e.currentTarget.classList?.contains('fm-capsule');
-        // Pointer offset inside the box the user actually sees; when a docked
-        // capsule is picked up it immediately renders at free size, so map
-        // the grab point proportionally into the free box.
+        const isCapsule = e.currentTarget.classList?.contains('fm-shell-collapsed');
+        if (!isPanelHead && !isCapsule) return;
         let offX = e.clientX - rect.left;
         let offY = e.clientY - rect.top;
-        let w = isPanelHead ? FM_PANEL_W : rect.width;
-        let h = isPanelHead ? FM_PANEL_H : rect.height;
+        let w = rect.width;
+        let h = rect.height;
+        if (isPanelHead) {
+          const shellRect = shellRef.current?.getBoundingClientRect();
+          if (!shellRect) return;
+          offX = e.clientX - shellRect.left;
+          offY = e.clientY - shellRect.top;
+          w = Math.round(shellRect.width);
+          h = Math.round(shellRect.height);
+        }
         if (isCapsule) {
-          const wasDocked = e.currentTarget.classList?.contains('fm-capsule-docked');
+          const wasDocked = e.currentTarget.classList?.contains('fm-shell-docked');
           if (wasDocked) {
             offX = Math.min(FM_CAPSULE_W - 12, Math.max(12, (offX / Math.max(1, rect.width)) * FM_CAPSULE_W));
             offY = Math.min(FM_CAPSULE_H - 12, Math.max(12, (offY / Math.max(1, rect.height)) * FM_CAPSULE_H));
@@ -1417,17 +1500,17 @@ window.__ModuleLoader__.load({
           // Ignore jitter inside the tap slop: a still pointer is a tap.
           if (Math.hypot(e.clientX - node.startX, e.clientY - node.startY) < 4) return;
           node.moved = true;
-          // Picking up a docked capsule undocks it right away so it visibly
-          // "peels off" the edge under the pointer.
           if (node.isCapsule) setPos((p) => (p?.dock ? { ...p, dock: null } : p));
-          // Dragging the panel's head takes it over from the top-centred default.
-          if (node.isPanelHead) setPanelMoved(true);
+          if (node.isPanelHead) panelDraggedRef.current = true;
         }
-        // Bounds have no artificial margin, so every edge is reachable
-        // while dragging; docking itself is decided on drop.
+        if (node.isPanelHead) {
+          const next = fmClampPanel(e.clientX - node.offX, e.clientY - node.offY, node.w, node.h);
+          const nextRect = { x: next.x, y: next.y, w: node.w, h: node.h };
+          panelRectRef.current = nextRect;
+          setPanelRect(nextRect);
+          return;
+        }
         const next = fmClampBox(e.clientX - node.offX, e.clientY - node.offY, node.w, node.h);
-        // Once a drag has started the capsule is free (docking is decided
-        // on drop), so write dock: null unconditionally here.
         setPos({ x: next.x, y: next.y, dock: null });
       }, []);
 
@@ -1439,42 +1522,189 @@ window.__ModuleLoader__.load({
           e.currentTarget.releasePointerCapture(e.pointerId);
         } catch {}
         if (node.moved) {
-          setPos((p) => {
-            if (!p) return p;
-            const next = node.isCapsule
-              ? fmResolveDrop(p.x, p.y)
-              : { x: p.x, y: p.y, dock: p.dock ?? null };
-            fmSavePos(next);
-            return next;
-          });
-        } else {
-          // A still pointer is a tap: expand (no-op when already expanded,
-          // e.g. a tap on the expanded panel's drag header).
+          if (node.isCapsule) {
+            setPos((p) => {
+              if (!p) return p;
+              const next = fmResolveDrop(p.x, p.y);
+              fmSavePos(next);
+              return next;
+            });
+          } else if (node.isPanelHead && panelRectRef.current) {
+            // Keep the single persisted window position in sync with the
+            // dragged expanded box so collapsing and reloads stay right here.
+            const nextPos = fmCapsulePosFromPanel(panelRectRef.current, posRef.current);
+            posRef.current = nextPos;
+            setPos(nextPos);
+            fmSavePos(nextPos);
+          }
+        } else if (node.isCapsule) {
           setExpanded(true);
         }
       }, []);
 
       const toggle = useCallback(() => setExpanded((v) => !v), []);
 
-      // Open/close transitions. Opening mounts the panel in the "entering"
-      // pose and flips it to "entered" next frame; closing flips to "leaving"
-      // and unmounts only after the CSS transition has played (or a safety
-      // timeout, in case transitionend never fires, e.g. reduced motion).
+      // Coordinate open/close transitions across desktop (in-place single-window
+      // morph) and mobile (bottom sheet).
       useEffect(() => {
-        if (expanded) {
-          setMounted(true);
-          setPanelMoved(false);
-          setPhase('entering');
-          const raf = requestAnimationFrame(() => requestAnimationFrame(() => setPhase('entered')));
-          return () => cancelAnimationFrame(raf);
+        if (narrow) {
+          // Mobile viewport: bottom sheet slides up/down; desktop morph idle.
+          if (deskPhaseRef.current !== 'collapsed') setDeskPhase('collapsed');
+          if (expanded) {
+            setMobileMounted(true);
+            setMobilePhase('entering');
+            let raf1 = 0;
+            let raf2 = 0;
+            raf1 = requestAnimationFrame(() => {
+              raf2 = requestAnimationFrame(() => setMobilePhase('entered'));
+            });
+            return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
+          }
+          if (!mobileMounted) return;
+          setMobilePhase('leaving');
+          const timer = setTimeout(() => setMobileMounted(false), FM_LEAVE_MS);
+          return () => clearTimeout(timer);
         }
-        // Close from whatever phase we are in (even mid-enter): the panel
-        // fades out from its current pose instead of finishing the enter.
-        setPhase('leaving');
-        const done = () => setMounted(false);
-        const timer = setTimeout(done, FM_LEAVE_MS);
+
+        // Desktop viewport: ensure mobile sheet is closed.
+        if (mobileMounted) setMobileMounted(false);
+        const cur = deskPhaseRef.current;
+        if (expanded) {
+          if (cur === 'pre-expand' || cur === 'expanding' || cur === 'expanded') return;
+          const el = shellRef.current;
+          const startBox = el
+            ? (() => {
+                const r = el.getBoundingClientRect();
+                return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+              })()
+            : fmCapsuleRect(posRef.current);
+          const targetW = fmPanelWidth();
+          const { bw } = fmBorderBox(el);
+          panelDraggedRef.current = false;
+          expandStartDockRef.current = posRef.current?.dock ?? null;
+          setMorphBox(startBox);
+          setMorphInnerW(Math.max(120, Math.round(targetW - bw)));
+          setDeskPhase('pre-expand');
+        } else {
+          if (cur === 'collapsed' || cur === 'pre-collapse' || cur === 'collapsing') return;
+          const el = shellRef.current;
+          const fromBox = el
+            ? (() => {
+                const r = el.getBoundingClientRect();
+                return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+              })()
+            : (panelRectRef.current ?? fmCapsuleRect(posRef.current));
+          // If Escape closed while mid-drag, finalize the dragged position.
+          if (drag.current?.isPanelHead && drag.current.moved) {
+            drag.current = null;
+            const nextPos = fmCapsulePosFromPanel(fromBox, posRef.current);
+            posRef.current = nextPos;
+            setPos(nextPos);
+            fmSavePos(nextPos);
+          }
+          const targetPos = posRef.current;
+          const targetBox = fmCapsuleRect(targetPos);
+          if (fmPrefersReducedMotion()) {
+            setDeskPhase('collapsed');
+            return;
+          }
+          const { bw } = fmBorderBox(el);
+          collapseDockRef.current = targetPos?.dock ?? null;
+          collapseTargetRef.current = targetBox;
+          setMorphBox(fromBox);
+          setMorphInnerW(Math.max(120, Math.round(fromBox.w - bw)));
+          setDeskPhase('pre-collapse');
+        }
+      }, [expanded, narrow]);
+
+      // Phase 1 → 2 for desktop expand/collapse: measure exact panel height
+      // synchronously before paint, then launch the CSS geometry morph.
+      useLayoutEffect(() => {
+        if (narrow) return;
+        if (deskPhase === 'pre-expand') {
+          const shellEl = shellRef.current;
+          const innerEl = panelInnerRef.current;
+          const b = fmBounds();
+          const targetW = fmPanelWidth();
+          const { bh } = fmBorderBox(shellEl);
+          const maxH = Math.max(120, b.bottom - b.top - FM_PANEL_MARGIN * 2);
+          const rawH = innerEl ? Math.ceil(innerEl.offsetHeight + bh) : 340;
+          const targetH = Math.min(rawH, maxH);
+          const target = fmPanelRectFromCapsule(posRef.current, targetW, targetH);
+          panelRectRef.current = target;
+          if (fmPrefersReducedMotion()) {
+            setPanelRect(target);
+            setDeskPhase('expanded');
+            return;
+          }
+          let raf1 = 0;
+          let raf2 = 0;
+          raf1 = requestAnimationFrame(() => {
+            raf2 = requestAnimationFrame(() => {
+              setPanelRect(target);
+              setMorphBox(target);
+              setDeskPhase('expanding');
+            });
+          });
+          return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
+        }
+        if (deskPhase === 'pre-collapse') {
+          let raf1 = 0;
+          let raf2 = 0;
+          raf1 = requestAnimationFrame(() => {
+            raf2 = requestAnimationFrame(() => {
+              if (collapseTargetRef.current) setMorphBox(collapseTargetRef.current);
+              setDeskPhase('collapsing');
+            });
+          });
+          return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
+        }
+      }, [deskPhase, narrow]);
+
+      // Safety fallback timers so morph phases settle even if transitionend is missed.
+      useEffect(() => {
+        if (narrow) return;
+        if (deskPhase !== 'expanding' && deskPhase !== 'collapsing') return;
+        const ms = deskPhase === 'expanding' ? FM_EXPAND_MS + 80 : FM_COLLAPSE_MS + 80;
+        const target = deskPhase === 'expanding' ? 'expanded' : 'collapsed';
+        const timer = setTimeout(() => setDeskPhase(target), ms);
         return () => clearTimeout(timer);
-      }, [expanded]);
+      }, [deskPhase, narrow]);
+
+      // While expanded on desktop, if content height changes (e.g. first sample
+      // arrives replacing "Waiting for data…"), keep the window anchored/clamped.
+      useLayoutEffect(() => {
+        if (narrow || deskPhase !== 'expanded') return;
+        const el = shellRef.current;
+        if (!el) return;
+        const syncHeight = () => {
+          const w = Math.round(el.offsetWidth);
+          const h = Math.round(el.offsetHeight);
+          if (w <= 0 || h <= 0) return;
+          setPanelRect((prev) => {
+            if (!prev || (prev.w === w && prev.h === h)) return prev;
+            const next = panelDraggedRef.current
+              ? { ...fmClampPanel(prev.x, prev.y, w, h), w, h }
+              : fmPanelRectFromCapsule(posRef.current, w, h);
+            panelRectRef.current = next;
+            return next.x === prev.x && next.y === prev.y && next.w === prev.w && next.h === prev.h
+              ? prev
+              : next;
+          });
+        };
+        syncHeight();
+        if (typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(syncHeight);
+        ro.observe(el);
+        return () => ro.disconnect();
+      }, [narrow, deskPhase]);
+
+      const onShellTransitionEnd = useCallback((e) => {
+        if (e.target !== shellRef.current) return;
+        if (e.propertyName !== 'width' && e.propertyName !== 'height') return;
+        if (deskPhaseRef.current === 'expanding') setDeskPhase('expanded');
+        else if (deskPhaseRef.current === 'collapsing') setDeskPhase('collapsed');
+      }, []);
 
       // Pointer handlers shared by the capsule and the expanded panel's head.
       const handlers = useMemo(
@@ -1487,102 +1717,204 @@ window.__ModuleLoader__.load({
         [beginDrag, moveDrag, endDrag],
       );
 
-      // Display position. Collapsed: the capsule sits at its stored point
-      // (docked shapes hug their edge). Expanded (desktop): the panel opens
-      // centred at the top of the window, just below the host title-bar
-      // clearance; dragging its head then moves it freely (clamped).
-      const vw = document.documentElement.clientWidth ?? window.innerWidth;
-      const vh = document.documentElement.clientHeight ?? window.innerHeight;
-      let style;
-      // Layout follows DOM presence (mounted), not intent: during the leave
-      // transition the panel is still on screen and keeps the panel layout.
-      if (narrow && mounted) {
-        style = undefined; // CSS-anchored bottom sheet
-      } else if (!pos) {
-        // Only reachable for the expanded panel before a position exists.
-        style = vw - 32 >= FM_PANEL_W && vh - 32 >= FM_PANEL_H
-          ? { right: '16px', bottom: '16px' }
-          : { left: '16px', top: '16px' };
-      } else if (!mounted) {
-        style = { left: `${pos.x}px`, top: `${pos.y}px` };
-      } else {
-        style = panelMoved
-          ? (() => { const d = fmClampBox(pos.x, pos.y, FM_PANEL_W, FM_PANEL_H); return { left: `${d.x}px`, top: `${d.y}px` }; })()
-          : (() => {
-              const b = fmBounds();
-              const x = Math.round((b.right - FM_PANEL_W) / 2);
-              const y = b.top + 12;
-              const d = fmClampBox(x, y, FM_PANEL_W, FM_PANEL_H);
-              return { left: `${d.x}px`, top: `${d.y}px` };
-            })();
+      const onCollapse = useCallback(() => setExpanded(false), []);
+      const cpu = sample?.cpu;
+      const mem = sample?.mem?.percent;
+
+      // Mobile bottom sheet branch (narrow viewport while open/closing).
+      if (narrow && mobileMounted) {
+        return h('div', { className: 'fm-root fm-root-narrow fm-root-expanded' },
+          h('style', { dangerouslySetInnerHTML: { __html: FM_CSS } }),
+          h('div', { className: `fm-sheet-wrap fm-sheet-${mobilePhase}` },
+            h('div', {
+              className: 'fm-sheet-backdrop',
+              'aria-hidden': true,
+              onClick: onCollapse,
+            }),
+            h('div', { className: `fm-panel fm-panel-sheet fm-panel-${mobilePhase}` },
+              h(FmPanelBody, {
+                sample,
+                history,
+                t,
+                mobile: true,
+                stale,
+                onCollapse,
+                drag: {},
+              }),
+            ),
+          ),
+        );
       }
 
-      const rootClass = ['fm-root', mounted ? 'fm-root-expanded' : '', narrow ? 'fm-root-narrow' : '']
+      // Single unified floating window (desktop collapsed/morphing/expanded,
+      // and mobile collapsed capsule).
+      const phase = narrow ? 'collapsed' : deskPhase;
+      const capRect = fmCapsuleRect(pos);
+      const activeDock = phase === 'pre-expand'
+        ? expandStartDockRef.current
+        : phase === 'collapsing'
+          ? collapseDockRef.current
+          : (pos?.dock ?? null);
+      const isCapsuleShape = phase === 'collapsed' || phase === 'pre-expand' || phase === 'collapsing';
+      const isMorphing = phase === 'expanding' || phase === 'collapsing';
+      const isMorphClip = phase !== 'collapsed' && phase !== 'expanded';
+      const showCapsuleLayer = phase !== 'expanded';
+      const showPanelLayer = !narrow && phase !== 'collapsed';
+
+      const shellClasses = ['fm-shell'];
+      if (isCapsuleShape) {
+        shellClasses.push('fm-shell-collapsed');
+        if (activeDock) shellClasses.push('fm-shell-docked', `fm-dock-${activeDock}`);
+        else shellClasses.push('fm-shell-free');
+      } else {
+        shellClasses.push('fm-shell-panel');
+        if (phase === 'expanded') shellClasses.push('fm-shell-open');
+      }
+      if (isMorphClip) shellClasses.push('fm-shell-morph-clip');
+      if (isMorphing) shellClasses.push('fm-shell-morphing');
+      if (phase === 'collapsing') shellClasses.push('fm-shell-collapsing');
+      if (phase === 'pre-collapse' || phase === 'collapsing') shellClasses.push('fm-shell-no-pointer');
+
+      let shellStyle;
+      if (phase === 'collapsed') {
+        shellStyle = { left: `${capRect.x}px`, top: `${capRect.y}px`, width: `${capRect.w}px`, height: `${capRect.h}px` };
+      } else if (phase === 'expanded' && panelRect) {
+        const b = fmBounds();
+        const maxH = Math.max(120, b.bottom - b.top - FM_PANEL_MARGIN * 2);
+        shellStyle = { left: `${panelRect.x}px`, top: `${panelRect.y}px`, width: `${panelRect.w}px`, maxHeight: `${maxH}px` };
+      } else {
+        const box = morphBox ?? capRect;
+        shellStyle = { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` };
+      }
+
+      const capsuleDockOrient = (phase === 'expanding' ? expandStartDockRef.current : activeDock);
+      const capsuleLayerClasses = [
+        'fm-layer-capsule',
+        capsuleDockOrient === 'left' || capsuleDockOrient === 'right' ? 'fm-layer-capsule-col' : 'fm-layer-capsule-row',
+        phase === 'expanding' ? 'fm-layer-capsule-fadeout'
+          : phase === 'pre-collapse' ? 'fm-layer-capsule-off'
+          : phase === 'collapsing' ? 'fm-layer-capsule-fadein'
+          : 'fm-layer-capsule-on',
+      ].join(' ');
+
+      const panelLayerClasses = [
+        'fm-layer-panel',
+        phase === 'expanded' ? 'fm-layer-panel-flow' : 'fm-layer-panel-abs',
+        phase === 'pre-expand' ? 'fm-layer-panel-off'
+          : phase === 'expanding' ? 'fm-layer-panel-fadein'
+          : phase === 'collapsing' ? 'fm-layer-panel-fadeout'
+          : 'fm-layer-panel-on',
+      ].join(' ');
+
+      const shellProps = {
+        ref: shellRef,
+        className: shellClasses.join(' '),
+        style: shellStyle,
+        onTransitionEnd: onShellTransitionEnd,
+        ...(phase === 'collapsed'
+          ? {
+              role: 'button',
+              tabIndex: 0,
+              'aria-label': t('expand'),
+              'aria-expanded': false,
+              ...handlers,
+              onKeyDown: (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  toggle();
+                }
+              },
+            }
+          : {
+              role: 'region',
+              'aria-label': t('title'),
+            }),
+      };
+
+      const rootClass = ['fm-root', phase !== 'collapsed' ? 'fm-root-expanded' : '', narrow ? 'fm-root-narrow' : '']
         .filter(Boolean)
         .join(' ');
 
-      return h('div', {
-        className: rootClass,
-        style: narrow && mounted ? undefined : style,
-      },
+      return h('div', { className: rootClass },
         h('style', { dangerouslySetInnerHTML: { __html: FM_CSS } }),
-        mounted
-          ? h(FmPanel, {
-            sample,
-            history,
-            t,
-            mobile: narrow,
-            stale,
-            phase,
-            onCollapse: () => setExpanded(false),
-            drag: handlers,
-          })
-          : h(FmCapsule, {
-            sample,
-            t,
-            aria: t('expand'),
-            onActivate: toggle,
-            drag: handlers,
-            dock: pos?.dock ?? null,
-          }),
+        h('div', shellProps,
+          showCapsuleLayer
+            ? h('div', { className: capsuleLayerClasses, 'aria-hidden': phase !== 'collapsed' },
+                h(FmGauge, { kind: 'cpu', pct: cpu, label: t('cpu') }),
+                h(FmGauge, { kind: 'mem', pct: mem, label: t('memory') }),
+              )
+            : null,
+          showPanelLayer
+            ? h('div', {
+                ref: panelInnerRef,
+                className: panelLayerClasses,
+                style: phase === 'expanded' ? undefined : { width: `${morphInnerW}px` },
+              },
+                h(FmPanelBody, {
+                  sample,
+                  history,
+                  t,
+                  mobile: false,
+                  stale,
+                  onCollapse,
+                  drag: phase === 'expanded' ? handlers : {},
+                }),
+              )
+            : null,
+        ),
       );
     }
 
     const FM_CSS = `
-.fm-root{position:fixed;z-index:30;width:max-content;height:auto;pointer-events:none;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
-/* ── Capsule: shared shell ─────────────────────────────────────── */
-.fm-capsule{pointer-events:auto;display:flex;align-items:center;justify-content:center;box-sizing:border-box;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 66%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-panel);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));transition:box-shadow .15s}
-.fm-capsule:hover{box-shadow:var(--dsw-elevation-prominent)}
-.fm-capsule-free{gap:4px;width:68px;height:36px;padding:0 4px;border-radius:999px}
+.fm-root{position:fixed;z-index:30;width:0;height:0;pointer-events:none;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
+/* ── Unified floating window shell (capsule ↔ expanded card) ───── */
+.fm-shell{position:fixed;z-index:30;pointer-events:auto;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l2);backdrop-filter:var(--dsw-menu-backdrop-filter,blur(16px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(16px))}
+.fm-shell-collapsed{cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 66%, transparent);box-shadow:var(--dsw-elevation-panel);transition:box-shadow .15s}
+.fm-shell-collapsed:hover{box-shadow:var(--dsw-elevation-prominent)}
+.fm-shell-collapsed:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+/* 18px on 36px height is an identical pill to 999px, and interpolates cleanly to 16px. */
+.fm-shell-free{border-radius:18px}
+.fm-shell-docked{border-radius:10px}
+.fm-dock-top{border-radius:0 0 10px 10px;border-top-color:transparent}
+.fm-dock-bottom{border-radius:10px 10px 0 0;border-bottom-color:transparent}
+.fm-dock-left{border-radius:0 10px 10px 0;border-left-color:transparent}
+.fm-dock-right{border-radius:10px 0 0 10px;border-right-color:transparent}
+.fm-shell-panel{border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent);box-shadow:var(--dsw-elevation-prominent)}
+.fm-shell-open{height:auto;overflow-x:hidden;overflow-y:auto}
+.fm-shell-morph-clip{overflow:hidden}
+.fm-shell-no-pointer{pointer-events:none}
+.fm-shell-morphing{transition:left .24s cubic-bezier(.22,1,.36,1),top .24s cubic-bezier(.22,1,.36,1),width .24s cubic-bezier(.22,1,.36,1),height .24s cubic-bezier(.22,1,.36,1),border-radius .24s cubic-bezier(.22,1,.36,1),border-color .2s ease,background-color .2s ease,box-shadow .2s ease}
+.fm-shell-collapsing{transition-duration:.2s;transition-timing-function:cubic-bezier(.4,0,.2,1)}
+/* Inner cross-fade layers */
+.fm-layer-capsule{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.fm-layer-capsule-row{flex-direction:row;gap:4px}
+.fm-layer-capsule-col{flex-direction:column;gap:2px}
+.fm-layer-capsule-on{opacity:1}
+.fm-layer-capsule-off{opacity:0}
+.fm-layer-capsule-fadeout{opacity:0;transition:opacity .09s ease}
+.fm-layer-capsule-fadein{opacity:1;transition:opacity .13s ease .06s}
+.fm-layer-panel{box-sizing:border-box}
+.fm-layer-panel-abs{position:absolute;top:0;left:0;pointer-events:none}
+.fm-layer-panel-flow{position:relative;width:100%}
+.fm-layer-panel-on{opacity:1}
+.fm-layer-panel-off{opacity:0}
+.fm-layer-panel-fadein{opacity:1;transition:opacity .16s ease .05s}
+.fm-layer-panel-fadeout{opacity:0;transition:opacity .09s ease}
 /* Ring gauge: icon centred in an SVG ring; the arc is the usage. */
 .fm-gauge{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;color:var(--dsw-alias-label-secondary);flex:none}
 .fm-gauge svg{display:block}
 .fm-gauge svg+svg{position:absolute;inset:0;margin:auto}
 .fm-gauge-arc{transition:stroke-dashoffset .6s ease,stroke .4s ease}
-.fm-capsule:hover .fm-gauge{color:var(--dsw-alias-label-primary)}
-/* Docked: shape follows the edge; only arrangement and square corners differ. */
-.fm-capsule-docked{gap:4px;padding:0 4px;border-radius:10px}
-.fm-dock-top,.fm-dock-bottom{width:68px;height:34px}
-.fm-dock-top{border-top-left-radius:0;border-top-right-radius:0;border-top-color:transparent}
-.fm-dock-bottom{border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom-color:transparent}
-.fm-dock-left,.fm-dock-right{flex-direction:column;gap:2px;width:36px;height:68px;padding:4px 0}
-.fm-dock-left{border-top-left-radius:0;border-bottom-left-radius:0;border-left-color:transparent}
-.fm-dock-right{border-top-right-radius:0;border-bottom-right-radius:0;border-right-color:transparent}
-.fm-panel{pointer-events:auto;box-sizing:border-box;width:300px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:10px 12px 12px;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 78%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));transform-origin:top center;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}
-/* Open/close transitions: desktop drops down from slightly above on open and
-   retracts back up on close; the mobile sheet slides up from below and back
-   down. The phase class is flipped by JS (entering → entered → leaving). */
-.fm-panel-entering{transform:translateY(-8px) scale(.94);opacity:0}
-.fm-panel-entered{transform:none;opacity:1}
-.fm-panel-leaving{transform:translateY(-8px) scale(.94);opacity:0;pointer-events:none;transition-duration:.16s}
-.fm-panel-sheet.fm-panel-entering,.fm-panel-sheet.fm-panel-leaving{transform:translateY(24px)}
-@media (prefers-reduced-motion:reduce){.fm-panel{transition:none}.fm-panel-entering,.fm-panel-leaving{transform:none;opacity:1}}
-.fm-panel *{user-select:text;-webkit-user-select:text}
+.fm-shell-collapsed:hover .fm-gauge{color:var(--dsw-alias-label-primary)}
+/* Panel inner body (shared by desktop expanded shell and mobile sheet) */
+.fm-panel-inner{box-sizing:border-box;padding:10px 12px 12px}
+.fm-panel-inner *{user-select:text;-webkit-user-select:text}
 .fm-panel-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .fm-panel-title{font-size:13px;font-weight:600;flex:1;min-width:0;overflow-wrap:anywhere}
 .fm-stale{font-size:10px;color:var(--dsw-alias-state-error-primary);flex:none}
 .fm-collapse{width:24px;height:24px;border:none;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:15px;line-height:1;cursor:pointer;flex:none}
-.fm-collapse:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.fm-collapse:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.fm-collapse:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .fm-spark{margin:2px 0 8px}
 .fm-rows{display:flex;flex-direction:column;gap:7px}
 .fm-row{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -1594,15 +1926,18 @@ window.__ModuleLoader__.load({
 .fm-row-inline{flex-direction:row;align-items:baseline;justify-content:space-between}
 .fm-row-host{white-space:normal;word-break:break-word;text-align:right}
 .fm-empty{font-size:12px;color:var(--dsw-alias-label-tertiary);padding:12px 0;text-align:center}
-.fm-panel-sheet{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px);z-index:31}
-/* Mobile sheet backdrop: full-screen, transparent, closes on tap. Sits under
-   the sheet (z-index 29 vs the root's 30) and fades with the sheet's phase. */
+/* Mobile bottom sheet + backdrop */
+.fm-panel-sheet{pointer-events:auto;box-sizing:border-box;position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(18px));z-index:31;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}
+.fm-panel-sheet.fm-panel-entering,.fm-panel-sheet.fm-panel-leaving{transform:translateY(24px);opacity:0}
+.fm-panel-sheet.fm-panel-leaving{pointer-events:none;transition-duration:.16s}
+.fm-panel-sheet.fm-panel-entered{transform:none;opacity:1}
 .fm-sheet-backdrop{position:fixed;inset:0;z-index:29;pointer-events:auto;background:transparent;transition:opacity .18s ease}
 .fm-sheet-entering .fm-sheet-backdrop,.fm-sheet-leaving .fm-sheet-backdrop{opacity:0}
 .fm-sheet-entered .fm-sheet-backdrop{opacity:1}
 .fm-panel-sheet .fm-panel-head{cursor:default}
-@media (prefers-reduced-transparency:reduce){.fm-capsule,.fm-panel{background:var(--dsw-alias-bg-base);backdrop-filter:none;-webkit-backdrop-filter:none}}
-@media (pointer:coarse){.fm-capsule{position:relative}.fm-capsule::before{content:'';position:absolute;inset:-6px}}
+@media (prefers-reduced-motion:reduce){.fm-shell-morphing,.fm-layer-capsule-fadeout,.fm-layer-capsule-fadein,.fm-layer-panel-fadein,.fm-layer-panel-fadeout,.fm-panel-sheet,.fm-sheet-backdrop{transition:none}.fm-panel-sheet.fm-panel-entering,.fm-panel-sheet.fm-panel-leaving{transform:none;opacity:1}}
+@media (prefers-reduced-transparency:reduce){.fm-shell,.fm-panel-sheet{background:var(--dsw-alias-bg-base);backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media (pointer:coarse){.fm-shell-collapsed::before{content:'';position:absolute;inset:-6px}}
 `;
 
     // ── float-monitor：注册 + 探测 ───────────────────────────────
@@ -1628,7 +1963,7 @@ window.__ModuleLoader__.load({
         return function () { offSlot(); offLocale(); };
       } catch (error) {
         console.warn('[dsh-oh] float-monitor UI 注册失败:', error);
-        return function () {};
+        return null; // null = 未挂载，对账循环下一轮探测会重试
       }
     }
 
@@ -1637,119 +1972,6 @@ window.__ModuleLoader__.load({
       register: registerFloatMonitorUI,
     };
     }), // ← floatMonitor
-
-    // ══════════════════════════════════════════════════════════════
-    // Section 2b: Login Hider（开关代理：禁用宿主账号相关插件组）
-    //
-    // 本组件开启时，禁用宿主的一组账号插件。翻转动作放在 Client 而不是
-    // Host：Host 组件是在 HMR 事务里被加载的，setPluginEnabled 内部走
-    // hmr.runExclusive 会以「事务不能嵌套」拒绝，且 ALS 上下文被所有异步
-    // 分支继承，重试无效；Client 的 remote 调用从 gateway 根上下文进入，
-    // 不在事务内。
-    //
-    // 依赖组（顺序有意义）：
-    //   禁用：先禁依赖者 ui-account-notifications（硬 inject accountUi），再禁
-    //         提供者 ui-settings-account。反过来做会让 notifications 卡在
-    //         「waiting for activation」，插件页同步时报错。
-    //
-    // 卸载语义（不是对称的——刻意如此）：
-    //   · 禁用完成后卸载 → 不恢复。宿主 writePluginEnabled 会把「启用且
-    //     等于 bundle 默认」的行从 profile 里剪除，一旦恢复就再也持久化
-    //     不住，重启后登录入口会回来。所以「关闭本组件」= 「不再维持禁用」，
-    //     宿主行保持原状；要重新显示登录入口，去插件页手动开。
-    //   · 禁用进行到一半被卸载 → 回滚已禁的部分，避免停在「只禁了依赖者、
-    //     提供者还在」的中间态。
-    //
-    // 对账语义：探针路由存在 = 组件开着 → 禁用。只禁「原本开着的」。
-    // ================================================================
-
-    loginHider: defineFeature('loginHider', function () {
-    const LH_PING = '/api/login-hider/ping';
-    /** 禁用顺序（依赖者在前）。恢复时倒序。 */
-    const LH_GROUP = [
-      'include:ui-account-notifications',
-      'include:ui-settings-account',
-    ];
-
-    /** Remote 调用统一返回 { ok, value } 或 { ok:false, error }；这里解包并统一抛错。 */
-    async function lhRemote(promise) {
-      const result = await promise;
-      if (result && typeof result === 'object' && 'ok' in result) {
-        if (!result.ok) throw new Error(result.error?.message ?? result.error?.diagnostic ?? JSON.stringify(result.error ?? result));
-        return result.value;
-      }
-      return result;
-    }
-
-    async function lhSetEnabled(ctx, id, enabled) {
-      const result = await lhRemote(ctx.remote.pluginManager.setPluginEnabled(id, enabled));
-      if (result?.application === 'failed' || result?.error) {
-        throw new Error(`${id}: ${result?.error?.message ?? result?.error?.diagnostic ?? result?.application ?? 'unknown'}`);
-      }
-      return result;
-    }
-
-    /** 读当前各行状态：Map<entryId, PluginInfo>。 */
-    async function lhSnapshot(ctx) {
-      const plugins = await lhRemote(ctx.remote.pluginManager.listPlugins());
-      if (!Array.isArray(plugins)) throw new Error(`listPlugins 返回非数组: ${typeof plugins}`);
-      return new Map(plugins.map((p) => [p.entryId, p]));
-    }
-
-    function registerLoginHider(ctx) {
-      let disposed = false;
-      /** 禁用流程是否已完整跑完（决定卸载时要不要回滚）。 */
-      let settled = false;
-      /** 本轮亲手关掉的行（仅供中途卸载时回滚）。 */
-      const weDisabled = [];
-      void (async () => {
-        try {
-          const snap = await lhSnapshot(ctx);
-          if (disposed) return;
-          for (const id of LH_GROUP) {
-            const row = snap.get(id);
-            if (!row) { console.warn('[dsh-oh] login-hider: 未找到目标插件行', id); continue; }
-            if (row.enabled !== true) continue; // 本就禁用：不动，也不替别人开
-            if (row.readOnlyReason) { console.warn(`[dsh-oh] login-hider: ${id} 不可修改（${row.readOnlyReason}），跳过`); continue; }
-            await lhSetEnabled(ctx, id, false);
-            weDisabled.push(id);
-            if (disposed) break; // 中途卸载：回滚已禁的部分
-          }
-        } catch (error) {
-          console.warn('[dsh-oh] login-hider: 禁用失败:', error?.message ?? error);
-        }
-        // 到这里要么完整跑完、要么出错、要么中途被卸载。只有"中途被卸载"
-        // 才回滚：此时 settled 仍为 false 且 disposed 为 true。
-        if (disposed) { await lhRollback(ctx, weDisabled); return; }
-        settled = true;
-      })();
-      return function () {
-        disposed = true;
-        // 正常卸载（禁用已完成）：不恢复。宿主的 writePluginEnabled 会把
-        // 「启用且等于 bundle 默认」的行从 profile 里剪除，一旦恢复就再也
-        // 持久化不住，重启后登录入口会回来。所以关闭本组件只表示「不再
-        // 维持禁用」，宿主行保持原状；要重新显示登录入口，去插件页手动开。
-        if (settled) return;
-        // 禁用尚未完成就被卸载：由上面的 async 收尾回滚（它持有列表）。
-      };
-    }
-
-    /** 倒序回滚（依赖者在后）。逐行独立，一行失败不拖累其它行。 */
-    async function lhRollback(ctx, weDisabled) {
-      while (weDisabled.length) {
-        const id = weDisabled.pop();
-        try {
-          await lhSetEnabled(ctx, id, true);
-        } catch (error) {
-          console.warn('[dsh-oh] login-hider: 回滚失败:', error?.message ?? error);
-        }
-      }
-    }
-    return {
-      probe: LH_PING,
-      register: registerLoginHider,
-    };
-    }), // ← loginHider
 
     }; // ← FEATURES
 
@@ -1760,9 +1982,7 @@ window.__ModuleLoader__.load({
     // ── Plugin registration ───────────────────────────────────────
 
     return {
-      // remote / remote.pluginManager：Login Hider 通过它翻转宿主账号插件
-      // （cordis 访问守卫要求显式声明，否则报 "cannot get property without inject"）。
-      inject: ['slots', 'locale', 'remote', 'remote.pluginManager'],
+      inject: ['slots', 'locale'],
       apply: function (ctx) {
         /** 功能名 → 当前生效的卸载函数（null 表示未挂载）。 */
         const active = new Map(Object.keys(FEATURES).map((name) => [name, null]));
@@ -1771,7 +1991,16 @@ window.__ModuleLoader__.load({
           const current = active.get(name);
           if (enabled && !current) {
             const feature = FEATURES[name];
-            if (feature) active.set(name, feature.register(ctx));
+            if (feature) {
+              // 注册失败返回 null 而不是 no-op，确保下轮探测会自动重试。
+              let off = null;
+              try {
+                off = feature.register(ctx);
+              } catch (error) {
+                console.warn(`[dsh-oh] feature "${name}" 注册异常:`, error);
+              }
+              if (off) active.set(name, off);
+            }
           } else if (!enabled && current) {
             active.set(name, null);
             try { current(); } catch (error) { console.warn(`[dsh-oh] feature "${name}" 卸载失败:`, error); }

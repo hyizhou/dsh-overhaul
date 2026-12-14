@@ -18,8 +18,8 @@
 
 在 Web 界面上叠加一个半透明胶囊浮窗，实时展示 DSH Host 所在机器的系统资源。
 
-- 收起态：CPU / 内存迷你进度条胶囊；点击展开详情（磁盘、网络、负载、开机时长、主机信息、CPU 历史曲线）
-- 拖拽移动、位置记忆（localStorage）、窄屏自动变为底部面板
+- 收起态：CPU / 内存迷你环形仪表胶囊；点击从胶囊原地平滑展开为详情卡片（磁盘、网络、负载、开机时长、主机信息、CPU 历史曲线），收起时折回原位
+- 收起态与展开态共享同一窗口与位置记忆（localStorage），支持四边贴边吸附；窄屏自动变为底部抽屉（点击外部关闭）
 - Host 按配置间隔采样；Client 轮询 `GET /api/float-monitor/snapshot`（匿名路由），页面隐藏时暂停轮询
 - 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showDisk`（默认 true）、`showNetwork`（默认 true）
 
@@ -33,33 +33,32 @@
 
 ### 4. 隐藏登录入口（组件行 `dsh-oh-login-hider`）
 
-以**开关代理**的方式隐藏侧栏底部「更多」菜单里的「登录」项：
+以**对称开关代理**的方式隐藏/恢复侧栏底部「更多」菜单里的「登录」项：
 
-- **本组件开启** → 禁用宿主的账号插件组：`ui-settings-account`（账号菜单、登录、意见反馈、设置里的账号页、欠费提醒）及其硬依赖者 `ui-account-notifications`
-- **本组件关闭** → 停止维持禁用；宿主行保持禁用状态，要重新显示登录入口请在插件页手动开启
+- **本组件开启** → 按依赖序禁用宿主账号插件组：先禁 `ui-account-notifications`，再禁 `ui-settings-account`（账号菜单、登录、意见反馈、设置里的账号页、欠费提醒）；侧栏自动回退为普通「设置」按钮
+- **本组件关闭** → 按反序自动恢复宿主账号插件组：先启 `ui-settings-account`，再启 `ui-account-notifications`，侧栏「更多」菜单与「登录」入口立即回来
+- **整包禁用 / 卸载** → 若关闭或卸载 `@local/dsh-oh` 时本组件原本处于开启状态，也会自动恢复宿主账号插件组
 
 这里的「登录」指 DeepSeek 模型账号凭据登录，与 Web 会话登录无关。该菜单由宿主 `settings-account` 以 portal 渲染、不挂任何插件 slot，宿主也未提供单项开关，因此直接通过 `pluginManager` 翻转这些插件行。
 
-- **为什么关闭时不主动恢复**：宿主 `plugin-manager` 的 `writePluginEnabled` 会把「启用且等于 bundle 默认状态」的行从 profile patch 里剪除（视为冗余）。一旦主动恢复，该行就从文件里消失，容器重启后按 bundle 默认重新启用，登录入口就回来了——实测踩过。所以「关闭本组件」的语义是「不再维持禁用」而非「重新启用」
+- **由 Host 侧协调器驱动**：包根 `index.js` 挂载 `features/login-hider/sync.js`，监听 `plugin-manager/operation`（`started` 在文件锁前、`settled` 在锁外派发，均不在 HMR 事务内，可安全调用 `setPluginEnabled`）。不依赖浏览器页面或轮询，刷新页面、Client HMR、容器重启都不会误翻宿主行；每次先读组件行当前状态再收敛，幂等且防快速来回拨动的竞态
 - **为什么是一组而不是一个**：`ui-account-notifications` 硬 inject 了 `settings-account` 提供的 `accountUi`。只禁后者会让前者永远卡在「waiting for activation」，插件页同步时报「未能完成同步」
-- **顺序有意义**：禁用时先依赖者后提供者
-- 翻转动作由 Client 半体在对账时执行（Host 组件在 HMR 事务内加载，无法在其中调用 `setPluginEnabled`——事务不可嵌套且上下文会被所有异步分支继承）；Host 侧只提供探针路由 `/api/login-hider/ping` 表示「组件开着」
-- 只禁「原本开着的」；目标本就禁用时不动它
+- **顺序有意义**：禁用时先依赖者后提供者，恢复时先提供者后依赖者；任一前置步骤失败或只读时立即中止，避免留下半禁用中间态
+- **冷启动对账**：容器重启或安装后首次激活时，把账号插件组收敛到与组件开关一致的状态
 - 其它依赖已核对：聊天主界面不依赖它；朗读 / 语音输入对它的 `accountSignIn` 是可选注入，缺失即跳过、不报错
 
 ## 开关方式
 
 - **插件详情页**：「包含的组件」按行开关（推荐）。
-- **`plugin_manager`**：`set_plugin` 行 id（`dsh-oh-skill-manager` / `dsh-oh-float-monitor` / `dsh-oh-girlfriend` / `dsh-oh-login-hider`）+ `enabled`。
+- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-oh-skill-manager` / `include:dsh-oh-float-monitor` / `include:dsh-oh-girlfriend` / `include:dsh-oh-login-hider`）+ `enabled`。
 - **用户补丁层**：覆盖对应行的 `disabled` 或 `config`。
 
-Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/login-hider/ping`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Girlfriend 为纯 Host 侧预设，无需探测）。
+Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Girlfriend 预设与 Login Hider 均为纯 Host 侧功能，无需 Client 探测）。
 
 ## 数据通道
 
 - `/skill-manager/*` → 技能管理路由（登录态）
 - `GET /api/float-monitor/snapshot` → 最新快照 + 历史环形缓冲（匿名路由，供浮窗轮询）
-- `GET /api/login-hider/ping` → 探针（匿名路由，表示组件开着；Client 据此翻转宿主账号插件）
 
 ## 目录结构
 
@@ -72,7 +71,8 @@ dsh_oh/                      ← 本目录即插件包 @local/dsh-oh
 ├── features/
 │   ├── skill-manager/       ← host.js + locale/ + icon.svg
 │   ├── float-monitor/       ← host.js + locale/ + icon.svg
-│   └── girlfriend/          ← preset.js + restrict.js + locale/ + icon.svg
+│   ├── girlfriend/          ← preset.js + restrict.js + locale/ + icon.svg
+│   └── login-hider/         ← host.js + sync.js + locale/ + icon.svg
 ├── locale/                  ← 包级标题 / 描述 / 详情页指针
 ├── docs/DETAIL.md           ← 插件详情页文档
 └── scripts/validate.js      ← 安装前校验脚本
