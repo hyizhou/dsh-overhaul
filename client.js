@@ -805,14 +805,19 @@ window.__ModuleLoader__.load({
             order: 20,
             label: '技能',
           }, function SidebarIcon() {
+            // Lightning + base line: matches the skill-manager bundle icon.
             return h('svg', {
               viewBox: '0 0 24 24', width: '20', height: '20',
               fill: 'none', style: { display: 'block' },
             },
               h('path', {
-                d: 'M12 2L4 5v6c0 5 3.5 9.5 8 11 4.5-1.5 8-6 8-11V5l-8-3z',
-                stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none',
-              })
+                d: 'M13.5 2L6 13h4.5L9.5 22 18 10.5h-4.5L13.5 2z',
+                stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linejoin': 'round', fill: 'none',
+              }),
+              h('path', {
+                d: 'M6 21h12',
+                stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', opacity: '0.55',
+              }),
             );
           });
         });
