@@ -97,26 +97,29 @@ window.__ModuleLoader__.load({
     // ── Theme styles（技能管理器 · sm-* 前缀）────────────────────
 
     const SM_CSS = `
-.sm-page{height:100%;overflow-y:auto;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
-.sm-wrap{max-width:880px;margin:0 auto;padding:26px 24px 56px}
+.sm-page{height:100%;overflow-y:auto;scrollbar-gutter:stable;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
+.sm-page-fill{display:flex;flex-direction:column;align-items:center;overflow-y:auto;overflow-x:hidden}
+.sm-wrap{box-sizing:border-box;max-width:880px;margin:0 auto;padding:26px 24px 56px}
+.sm-wrap-fill{box-sizing:border-box;width:100%;max-width:880px;flex:none;margin:0;min-height:100%;display:flex;flex-direction:column;padding:26px 24px 16px}
 .sm-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:18px}
-.sm-logo{width:42px;height:42px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 70%,#fff 30%),var(--dsw-alias-brand-primary));box-shadow:0 4px 14px color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent);color:#fff}
+.sm-logo{width:42px;height:42px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,var(--dsw-alias-button-primary-hover),var(--dsw-alias-button-primary-fill));box-shadow:0 3px 10px rgba(0,0,0,.16);color:var(--dsw-alias-label-primary-foreground)}
 .sm-logo svg{width:21px;height:21px}
 .sm-titles{flex:1;min-width:0}
+.sm-head-actions{display:flex;gap:8px;flex:none;align-items:center}
 .sm-title{font-size:19px;font-weight:700;line-height:1.3;margin:0}
 .sm-sub{font-size:12.5px;color:var(--dsw-alias-label-secondary);margin-top:3px;line-height:1.5}
 .sm-actions{display:flex;gap:8px;flex:none;padding-top:2px}
 .sm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid transparent;padding:8px 14px;line-height:1.2;font-family:inherit;transition:background .15s,border-color .15s,box-shadow .15s,opacity .15s,filter .15s}
 .sm-btn:disabled{opacity:.55;cursor:default}
 .sm-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-.sm-btn-primary{background:var(--dsw-alias-brand-primary);color:#fff}
-.sm-btn-primary:hover:not(:disabled){box-shadow:0 3px 12px color-mix(in srgb,var(--dsw-alias-brand-primary) 32%,transparent);filter:brightness(1.07)}
+.sm-btn-primary{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}
+.sm-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover);box-shadow:0 3px 12px rgba(0,0,0,.2)}
 .sm-btn-ghost{background:transparent;border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
 .sm-btn-ghost:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
 .sm-btn-danger{background:transparent;border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);color:var(--dsw-alias-state-error-primary)}
 .sm-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent)}
-.sm-btn-danger-solid{background:var(--dsw-alias-state-error-primary);color:#fff}
-.sm-btn-danger-solid:hover:not(:disabled){filter:brightness(1.08);box-shadow:0 3px 12px color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}
+.sm-btn-danger-solid{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-primary-foreground)}
+.sm-btn-danger-solid:hover:not(:disabled){box-shadow:0 3px 12px color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,transparent)}
 .sm-search{position:relative;margin:0 0 18px}
 .sm-search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--dsw-alias-label-secondary)}
 .sm-search input{width:100%;box-sizing:border-box;padding:9px 12px 9px 33px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;outline:none;font-family:inherit;transition:border-color .15s,box-shadow .15s}
@@ -149,8 +152,6 @@ window.__ModuleLoader__.load({
 .sm-back{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:9px;padding:6px 12px;font-size:12.5px;cursor:pointer;margin-bottom:14px;font-family:inherit;transition:color .15s,background .15s,border-color .15s}
 .sm-back:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}
 .sm-hero{display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:16px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);margin-bottom:14px}
-.sm-hero-top{display:flex;align-items:flex-start;gap:12px}
-.sm-hero-name{flex:1;min-width:0;font-size:18px;font-weight:700;line-height:1.3;word-break:break-word;padding-top:3px}
 .sm-confirm-inline{display:flex;gap:8px;flex:none;flex-wrap:wrap;justify-content:flex-end}
 .sm-hero-desc{font-size:13px;color:var(--dsw-alias-label-secondary);line-height:1.6}
 .sm-meta{display:flex;flex-wrap:wrap;gap:6px}
@@ -177,7 +178,10 @@ window.__ModuleLoader__.load({
 .sm-label-hint{margin-left:auto;font-weight:400;font-size:11.5px;color:color-mix(in srgb,var(--dsw-alias-label-secondary) 75%,transparent)}
 .sm-input,.sm-textarea{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13.5px;outline:none;font-family:inherit;transition:border-color .15s,box-shadow .15s}
 .sm-input:focus,.sm-textarea:focus{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 15%,transparent)}
-.sm-textarea{font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:12.5px;line-height:1.7;min-height:280px;resize:vertical}
+.sm-textarea{font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:13px;line-height:1.75;min-height:220px;resize:vertical}
+.sm-form-fill{flex:1;min-height:0;display:flex;flex-direction:column}
+.sm-textarea-fill{flex:1;min-height:60vh;resize:none}
+.sm-grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .sm-field-err{margin-top:6px;font-size:12px;color:var(--dsw-alias-state-error-primary)}
 .sm-foot{display:flex;align-items:center;gap:10px;margin-top:18px}
 .sm-foot-hint{flex:1;font-size:12px;color:var(--dsw-alias-label-secondary);line-height:1.5}
@@ -198,7 +202,7 @@ window.__ModuleLoader__.load({
 .sm-toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:9px 16px;border-radius:12px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.2);z-index:10000;max-width:86vw}
 .sm-dot{width:8px;height:8px;border-radius:50%;flex:none}
 @media (prefers-reduced-motion:reduce){.sm-card,.sm-btn,.sm-chevron{transition:none}.sm-card:hover{transform:none}.sm-skel{animation:none}}
-@media (max-width:768px){.sm-wrap{padding:18px 14px 44px}.sm-head{flex-wrap:wrap}.sm-titles{min-width:0}.sm-actions{width:100%;padding-top:0}.sm-actions .sm-btn{flex:1}.sm-hero{padding:14px}.sm-pre{max-height:48vh}.sm-textarea{min-height:220px}.sm-foot{flex-wrap:wrap}.sm-foot .sm-btn{flex:1}.sm-danger{flex-wrap:wrap}}
+@media (max-width:768px){.sm-wrap:not(.sm-wrap-fill){padding:18px 14px 44px}.sm-wrap-fill{padding:14px 14px 14px}.sm-head{flex-wrap:wrap}.sm-titles{min-width:0}.sm-actions{width:100%;padding-top:0}.sm-actions .sm-btn{flex:1}.sm-hero{padding:14px}.sm-pre{max-height:48vh}.sm-grid2{grid-template-columns:1fr}.sm-foot{flex-wrap:wrap}.sm-foot .sm-btn{flex:1}.sm-danger{flex-wrap:wrap}}
 `;
 
     // ── Icons ───────────────────────────────────────────────────
@@ -252,12 +256,23 @@ window.__ModuleLoader__.load({
         toast.msg);
     }
 
-    /** 页面骨架：顶部 <style> + 居中列容器。 */
+    /** 页面骨架：顶部 <style> + 居中列容器。fill=true 时表单类内容撑满面板。 */
     function SmPage(props) {
-      return h('div', { className: 'sm-page' },
+      return h('div', { className: 'sm-page' + (props.fill ? ' sm-page-fill' : '') },
         h('style', { dangerouslySetInnerHTML: { __html: SM_CSS } }),
-        h('div', { className: 'sm-wrap' }, props.children),
+        h('div', { className: 'sm-wrap' + (props.fill ? ' sm-wrap-fill' : '') }, props.children),
         h(SmToast, { toast: props.toast }));
+    }
+
+    /** 二级页统一页头：返回按钮 + 标题块 + 右侧操作区。 */
+    function SmPageHead(props) {
+      return h('div', { className: 'sm-head', style: { marginBottom: '14px', alignItems: 'center' } },
+        h('button', { className: 'sm-back', style: { marginBottom: '0' }, onClick: props.onBack },
+          h(IcBack), props.backLabel || '返回'),
+        h('div', { className: 'sm-titles' },
+          h('h1', { className: 'sm-title' }, props.title),
+          props.sub ? h('div', { className: 'sm-sub' }, props.sub) : null),
+        props.children ? h('div', { className: 'sm-head-actions' }, props.children) : null);
     }
 
     // ── Detail view ─────────────────────────────────────────────
@@ -279,15 +294,16 @@ window.__ModuleLoader__.load({
       };
 
       return h(SmPage, { toast: props.toast },
-        h('button', { className: 'sm-back', onClick: props.onBack }, h(IcBack), '返回列表'),
+        h(SmPageHead, {
+          onBack: props.onBack, backLabel: '返回列表',
+          title: s.name, sub: '技能详情',
+        },
+          confirming
+            ? h('div', { className: 'sm-confirm-inline' },
+                h('button', { className: 'sm-btn sm-btn-ghost', onClick: props.onCancelDelete }, '取消'),
+                h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: props.onConfirmDelete }, h(IcTrash), '确认删除'))
+            : h('button', { className: 'sm-btn sm-btn-danger', onClick: props.onRequestDelete, title: '删除技能' }, h(IcTrash), '删除技能')),
         h('div', { className: 'sm-hero' },
-          h('div', { className: 'sm-hero-top' },
-            h('div', { className: 'sm-hero-name' }, s.name),
-            confirming
-              ? h('div', { className: 'sm-confirm-inline' },
-                  h('button', { className: 'sm-btn sm-btn-ghost', onClick: props.onCancelDelete }, '取消'),
-                  h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: props.onConfirmDelete }, h(IcTrash), '确认删除'))
-              : h('button', { className: 'sm-btn sm-btn-danger', onClick: props.onRequestDelete, title: '删除技能' }, h(IcTrash), '删除技能')),
           h('div', { className: 'sm-hero-desc' }, s.description || '（无描述）'),
           h('div', { className: 'sm-meta' },
             h('span', { className: 'sm-chip ' + (writable ? 'sm-chip-success' : 'sm-chip-idle') }, writable ? 'DSH 技能目录' : 'Agent 技能目录'),
@@ -334,39 +350,39 @@ window.__ModuleLoader__.load({
         setCreating(false);
       };
 
-      return h(SmPage, { toast: props.toast },
-        h('button', { className: 'sm-back', onClick: props.onBack }, h(IcBack), '返回列表'),
-        h('div', { className: 'sm-head', style: { marginBottom: '14px' } },
-          h('div', { className: 'sm-titles' },
-            h('h1', { className: 'sm-title' }, '创建技能'),
-            h('div', { className: 'sm-sub' }, '手写一个新技能，保存到 DSH 技能目录'))),
-        h('form', { className: 'sm-form', onSubmit: handleSubmit },
-          h('div', { className: 'sm-field' },
-            h('label', { className: 'sm-label' }, '技能名称',
-              h('span', { className: 'sm-label-hint' }, 'kebab-case')),
-            h('input', {
-              className: 'sm-input',
-              type: 'text', placeholder: 'my-skill', autoFocus: true,
-              value: name,
-              onChange: function (e) { setName(e.target.value); },
-            }),
-            touched && !nameOk
-              ? h('div', { className: 'sm-field-err' }, !name.trim() ? '技能名称不能为空' : '仅限小写字母、数字与连字符，例如 my-skill')
-              : null),
-          h('div', { className: 'sm-field' },
-            h('label', { className: 'sm-label' }, '简短描述',
-              h('span', { className: 'sm-label-hint' }, '可选')),
-            h('input', {
-              className: 'sm-input',
-              type: 'text', placeholder: '一句话说明这个技能的用途…',
-              value: description,
-              onChange: function (e) { setDescription(e.target.value); },
-            })),
-          h('div', { className: 'sm-field' },
+      return h(SmPage, { fill: true, toast: props.toast },
+        h(SmPageHead, {
+          onBack: props.onBack, backLabel: '返回',
+          title: '创建技能', sub: '保存到 DSH 技能目录 · 写完即可被新会话使用',
+        }),
+        h('form', { className: 'sm-form sm-form-fill', onSubmit: handleSubmit },
+          h('div', { className: 'sm-grid2', style: { marginBottom: '14px' } },
+            h('div', { className: 'sm-field', style: { marginBottom: '0' } },
+              h('label', { className: 'sm-label' }, '技能名称',
+                h('span', { className: 'sm-label-hint' }, 'kebab-case')),
+              h('input', {
+                className: 'sm-input',
+                type: 'text', placeholder: 'my-skill', autoFocus: true,
+                value: name,
+                onChange: function (e) { setName(e.target.value); },
+              }),
+              touched && !nameOk
+                ? h('div', { className: 'sm-field-err' }, !name.trim() ? '技能名称不能为空' : '仅限小写字母、数字与连字符')
+                : null),
+            h('div', { className: 'sm-field', style: { marginBottom: '0' } },
+              h('label', { className: 'sm-label' }, '简短描述',
+                h('span', { className: 'sm-label-hint' }, '可选')),
+              h('input', {
+                className: 'sm-input',
+                type: 'text', placeholder: '一句话说明这个技能的用途…',
+                value: description,
+                onChange: function (e) { setDescription(e.target.value); },
+              }))),
+          h('div', { className: 'sm-field', style: { flex: '1', minHeight: '0', display: 'flex', flexDirection: 'column', marginBottom: '14px' } },
             h('label', { className: 'sm-label' }, 'SKILL.md 内容',
-              h('span', { className: 'sm-label-hint' }, 'Markdown')),
+              h('span', { className: 'sm-label-hint' }, 'Markdown · 编辑区可随窗口放大')),
             h('textarea', {
-              className: 'sm-textarea',
+              className: 'sm-textarea sm-textarea-fill',
               placeholder: '---\nname: my-skill\ndescription: ...\n---\n\n# My Skill\n\n...',
               value: body,
               onChange: function (e) { setBody(e.target.value); },
@@ -499,11 +515,10 @@ window.__ModuleLoader__.load({
       };
 
       return h(SmPage, { toast: props.toast },
-        h('button', { className: 'sm-back', onClick: props.onBack }, h(IcBack), '返回列表'),
-        h('div', { className: 'sm-head', style: { marginBottom: '14px' } },
-          h('div', { className: 'sm-titles' },
-            h('h1', { className: 'sm-title' }, '导入技能'),
-            h('div', { className: 'sm-sub' }, '从 ZIP 包或 Git 仓库批量导入，先扫描预览再确认'))),
+        h(SmPageHead, {
+          onBack: props.onBack, backLabel: '返回列表',
+          title: '导入技能', sub: '从 ZIP 包或 Git 仓库批量导入，先扫描预览再确认',
+        }),
         h('div', { className: 'sm-seg' },
           h('button', {
             className: 'sm-seg-btn' + (mode === 'zip' ? ' sm-seg-on' : ''),
