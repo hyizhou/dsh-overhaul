@@ -835,7 +835,7 @@ window.__ModuleLoader__.load({
       } catch (error) {
         // 重复注册等竞态只降级为告警，不拖垮本模块的其余功能。
         console.warn('[dsh-oh] skill-manager UI 注册失败:', error);
-        return null; // null = 未挂载，对账循环下一轮探测会重试
+        return function () {};
       }
     }
 
@@ -854,13 +854,11 @@ window.__ModuleLoader__.load({
     const FM_POLL_MS = 2500;
     const FM_NARROW = '(max-width: 767px)';
     const FM_POS_KEY = 'dsh-float-monitor:pos';
-    // The expanded panel keeps its own position, dragged independently from
-    // the capsule (by the panel's head) and persisted separately, so
-    // reopening shows the panel where the user left it.
-    const FM_PANEL_POS_KEY = 'dsh-float-monitor:panel-pos';
-    // The capsule and the expanded panel have very different sizes, so each
-    // is clamped to its own box while dragging (so the capsule can reach
-    // the screen edges) and while rendering (so neither hangs off screen).
+    // The capsule and the expanded panel share one stored position but have
+    // very different sizes: dragging clamps to the element being dragged
+    // (so the capsule can reach the screen edges), while the expanded
+    // panel renders at a display-clamped position that keeps it fully
+    // on screen.
     const FM_PANEL_W = 300;
     const FM_PANEL_H = 460;
     /** Safety timeout for the close transition; slightly above the CSS
@@ -954,24 +952,6 @@ window.__ModuleLoader__.load({
       } catch {}
     }
 
-    /** Restored panel position, clamped on mount; null → re-derive on open. */
-    function fmLoadPanelPos() {
-      try {
-        const raw = JSON.parse(localStorage.getItem(FM_PANEL_POS_KEY) ?? 'null');
-        if (raw && Number.isFinite(raw.x) && Number.isFinite(raw.y)) {
-          const d = fmClampBox(raw.x, raw.y, FM_PANEL_W, FM_PANEL_H);
-          return { x: d.x, y: d.y };
-        }
-      } catch {}
-      return null;
-    }
-
-    function fmSavePanelPos(pos) {
-      try {
-        localStorage.setItem(FM_PANEL_POS_KEY, JSON.stringify(pos));
-      } catch {}
-    }
-
     /** Viewport size, excluding scrollbars. */
     function fmViewport() {
       return {
@@ -1009,22 +989,6 @@ window.__ModuleLoader__.load({
         x: Math.max(b.left, Math.min(x, Math.max(b.left, b.right - w))),
         y: Math.max(b.top, Math.min(y, Math.max(b.top, b.bottom - h))),
       };
-    }
-
-    /**
-     * Where the expanded panel opens: at the capsule it was tapped on. The
-     * panel's top-left origin follows the capsule's own position, clamped
-     * so the panel stays fully on screen — the panel thus "grows out of"
-     * the float instead of teleporting to a fixed spot (used to be the
-     * top-centre). `h` is the panel's measured height when known, so the
-     * clamp is tight; a missing capsule position falls back to the
-     * bottom-right corner.
-     */
-    function fmPanelAnchor(capsulePos, h) {
-      const b = fmBounds();
-      const x = capsulePos?.x ?? b.right - FM_PANEL_W - 16;
-      const y = capsulePos?.y ?? b.bottom - (h ?? FM_PANEL_H) - 16;
-      return fmClampBox(x, y, FM_PANEL_W, h ?? FM_PANEL_H);
     }
 
     /**
@@ -1284,12 +1248,9 @@ window.__ModuleLoader__.load({
       const [mounted, setMounted] = useState(false);
       // 'entering' → (next frame) 'entered' → on close 'leaving' → unmount.
       const [phase, setPhase] = useState('entered');
-      // The expanded panel's own position, kept separate from the capsule's
-      // so the two can be dragged independently. null → re-derive from the
-      // capsule when the panel opens; once set (dragged, or restored from
-      // localStorage) it is reused so reopening shows the panel where the
-      // user left it.
-      const [panelPos, setPanelPos] = useState(() => fmLoadPanelPos());
+      // True once the user has dragged the expanded panel's head; the panel
+      // then follows `pos` instead of the top-centred default. Reset on open.
+      const [panelMoved, setPanelMoved] = useState(false);
       const [stale, setStale] = useState(false);
       // Restored position, or the default: docked flush at the bottom-right
       // corner (as if the user had dropped it there). Resolved lazily so the
@@ -1306,15 +1267,6 @@ window.__ModuleLoader__.load({
         () => typeof window !== 'undefined' && window.matchMedia?.(FM_NARROW)?.matches,
       );
       const drag = useRef(null);
-      // Latest capsule position for the open effect below (its deps are
-      // [expanded] only, so it must not close over a stale `pos`).
-      const posRef = useRef(pos);
-      posRef.current = pos;
-      // The panel's measured height from the last time it was on screen
-      // (content decides it; FM_PANEL_H is only the conservative fallback).
-      // Used to clamp the anchor and drags tightly instead of assuming the
-      // design height.
-      const panelHRef = useRef(FM_PANEL_H);
 
       // Narrow-viewport tracking + position clamping on resize.
       useEffect(() => {
@@ -1325,9 +1277,9 @@ window.__ModuleLoader__.load({
           setPos((p) => {
             if (!p) return p;
             // Keep the capsule (which renders at the stored position when
-            // collapsed) inside the viewport; the expanded panel clamps its
-            // own position separately. A docked capsule re-hugs its edge
-            // at the new viewport width.
+            // collapsed) inside the viewport; the expanded panel clamps
+            // its own display position separately. A docked capsule re-hugs
+            // its edge at the new viewport width.
             const next = p.dock
               ? (() => {
                   // Docked: re-hug the same edge at the new viewport size.
@@ -1339,12 +1291,6 @@ window.__ModuleLoader__.load({
                   return { x: c.x, y: c.y, dock: null };
                 })();
             return next.x === p.x && next.y === p.y && next.dock === p.dock ? p : next;
-          });
-          // Keep the panel's own (possibly dragged) position on screen too.
-          setPanelPos((pp) => {
-            if (!pp) return pp;
-            const d = fmClampBox(pp.x, pp.y, FM_PANEL_W, FM_PANEL_H);
-            return d.x === pp.x && d.y === pp.y ? pp : d;
           });
         };
         window.addEventListener('resize', onResize);
@@ -1437,17 +1383,7 @@ window.__ModuleLoader__.load({
         let offX = e.clientX - rect.left;
         let offY = e.clientY - rect.top;
         let w = isPanelHead ? FM_PANEL_W : rect.width;
-        let h = isPanelHead ? panelHRef.current : rect.height;
-        if (isPanelHead) {
-          // The head sits inside the panel (below its padding); measure the
-          // grab point against the whole panel box so the panel does not
-          // jump when the drag starts.
-          const panelRect = e.currentTarget.closest('.fm-panel')?.getBoundingClientRect();
-          if (panelRect) {
-            offX = e.clientX - panelRect.left;
-            offY = e.clientY - panelRect.top;
-          }
-        }
+        let h = isPanelHead ? FM_PANEL_H : rect.height;
         if (isCapsule) {
           const wasDocked = e.currentTarget.classList?.contains('fm-capsule-docked');
           if (wasDocked) {
@@ -1484,12 +1420,8 @@ window.__ModuleLoader__.load({
           // Picking up a docked capsule undocks it right away so it visibly
           // "peels off" the edge under the pointer.
           if (node.isCapsule) setPos((p) => (p?.dock ? { ...p, dock: null } : p));
-        }
-        if (node.isPanelHead) {
-          // The panel follows its own head; the capsule's stored position
-          // is left alone (the capsule is not on screen while expanded).
-          setPanelPos(fmClampBox(e.clientX - node.offX, e.clientY - node.offY, node.w, node.h));
-          return;
+          // Dragging the panel's head takes it over from the top-centred default.
+          if (node.isPanelHead) setPanelMoved(true);
         }
         // Bounds have no artificial margin, so every edge is reachable
         // while dragging; docking itself is decided on drop.
@@ -1507,21 +1439,14 @@ window.__ModuleLoader__.load({
           e.currentTarget.releasePointerCapture(e.pointerId);
         } catch {}
         if (node.moved) {
-          if (node.isCapsule) {
-            setPos((p) => {
-              if (!p) return p;
-              const next = fmResolveDrop(p.x, p.y);
-              fmSavePos(next);
-              return next;
-            });
-          } else if (node.isPanelHead) {
-            // Remember where the panel was left, for the next open.
-            setPanelPos((pp) => {
-              if (!pp) return pp;
-              fmSavePanelPos(pp);
-              return pp;
-            });
-          }
+          setPos((p) => {
+            if (!p) return p;
+            const next = node.isCapsule
+              ? fmResolveDrop(p.x, p.y)
+              : { x: p.x, y: p.y, dock: p.dock ?? null };
+            fmSavePos(next);
+            return next;
+          });
         } else {
           // A still pointer is a tap: expand (no-op when already expanded,
           // e.g. a tap on the expanded panel's drag header).
@@ -1538,9 +1463,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (expanded) {
           setMounted(true);
-          // The panel's opening spot is derived by the measurement effect
-          // below (it knows the real content height); until then the
-          // defensive render path anchors with the fallback height.
+          setPanelMoved(false);
           setPhase('entering');
           const raf = requestAnimationFrame(() => requestAnimationFrame(() => setPhase('entered')));
           return () => cancelAnimationFrame(raf);
@@ -1552,28 +1475,6 @@ window.__ModuleLoader__.load({
         const timer = setTimeout(done, FM_LEAVE_MS);
         return () => clearTimeout(timer);
       }, [expanded]);
-
-      // Measure the panel's real height while it is mounted (the entering
-      // pose still counts) and remember it for the next open's anchor clamp
-      // and for dragging. A panel without its own position yet (first
-      // open) gets its anchor HERE, with the measured height, so it opens
-      // flush at the capsule instead of being clamped by the conservative
-      // fallback height.
-      useEffect(() => {
-        if (!mounted || narrow) return;
-        const el = document.querySelector('.fm-panel');
-        if (!el) return;
-        const h = el.offsetHeight;
-        if (!Number.isFinite(h) || h <= 0) return;
-        panelHRef.current = h;
-        setPanelPos((pp) => {
-          if (pp) {
-            const d = fmClampBox(pp.x, pp.y, FM_PANEL_W, h);
-            return d.x === pp.x && d.y === pp.y ? pp : d;
-          }
-          return fmPanelAnchor(posRef.current, h);
-        });
-      }, [mounted, narrow]);
 
       // Pointer handlers shared by the capsule and the expanded panel's head.
       const handlers = useMemo(
@@ -1588,8 +1489,8 @@ window.__ModuleLoader__.load({
 
       // Display position. Collapsed: the capsule sits at its stored point
       // (docked shapes hug their edge). Expanded (desktop): the panel opens
-      // anchored to the capsule's corner (see fmPanelAnchor) and then keeps
-      // its own dragged position.
+      // centred at the top of the window, just below the host title-bar
+      // clearance; dragging its head then moves it freely (clamped).
       const vw = document.documentElement.clientWidth ?? window.innerWidth;
       const vh = document.documentElement.clientHeight ?? window.innerHeight;
       let style;
@@ -1604,13 +1505,16 @@ window.__ModuleLoader__.load({
           : { left: '16px', top: '16px' };
       } else if (!mounted) {
         style = { left: `${pos.x}px`, top: `${pos.y}px` };
-      } else if (panelPos) {
-        // The panel keeps its own (dragged or restored) position.
-        style = { left: `${panelPos.x}px`, top: `${panelPos.y}px` };
       } else {
-        // Defensive: expanded before the open effect derived an anchor.
-        const d = fmPanelAnchor(pos, panelHRef.current);
-        style = { left: `${d.x}px`, top: `${d.y}px` };
+        style = panelMoved
+          ? (() => { const d = fmClampBox(pos.x, pos.y, FM_PANEL_W, FM_PANEL_H); return { left: `${d.x}px`, top: `${d.y}px` }; })()
+          : (() => {
+              const b = fmBounds();
+              const x = Math.round((b.right - FM_PANEL_W) / 2);
+              const y = b.top + 12;
+              const d = fmClampBox(x, y, FM_PANEL_W, FM_PANEL_H);
+              return { left: `${d.x}px`, top: `${d.y}px` };
+            })();
       }
 
       const rootClass = ['fm-root', mounted ? 'fm-root-expanded' : '', narrow ? 'fm-root-narrow' : '']
@@ -1724,7 +1628,7 @@ window.__ModuleLoader__.load({
         return function () { offSlot(); offLocale(); };
       } catch (error) {
         console.warn('[dsh-oh] float-monitor UI 注册失败:', error);
-        return null; // null = 未挂载，对账循环下一轮探测会重试
+        return function () {};
       }
     }
 
@@ -1867,18 +1771,7 @@ window.__ModuleLoader__.load({
           const current = active.get(name);
           if (enabled && !current) {
             const feature = FEATURES[name];
-            if (feature) {
-              // 注册失败（典型：cordis context 尚未激活，如页面加载竞态）必须
-              // 返回 null 而不是 no-op：no-op 是真值，会让本功能永久占位、
-              // 之后每 5 秒的探测都以为它已挂载而不再重试——UI 就再也不出现了。
-              let off = null;
-              try {
-                off = feature.register(ctx);
-              } catch (error) {
-                console.warn(`[dsh-oh] feature "${name}" 注册异常:`, error);
-              }
-              if (off) active.set(name, off);
-            }
+            if (feature) active.set(name, feature.register(ctx));
           } else if (!enabled && current) {
             active.set(name, null);
             try { current(); } catch (error) { console.warn(`[dsh-oh] feature "${name}" 卸载失败:`, error); }

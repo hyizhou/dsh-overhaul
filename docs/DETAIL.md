@@ -19,8 +19,7 @@
 在 Web 界面上叠加一个半透明胶囊浮窗，实时展示 DSH Host 所在机器的系统资源。
 
 - 收起态：CPU / 内存迷你进度条胶囊；点击展开详情（磁盘、网络、负载、开机时长、主机信息、CPU 历史曲线）
-- 展开面板在胶囊所在角落展开（跟随浮窗位置），面板可单独拖拽、位置独立记忆（localStorage），窄屏自动变为底部面板
-- 拖拽移动、位置记忆（localStorage）、边缘吸附停靠
+- 拖拽移动、位置记忆（localStorage）、窄屏自动变为底部面板
 - Host 按配置间隔采样；Client 轮询 `GET /api/float-monitor/snapshot`（匿名路由），页面隐藏时暂停轮询
 - 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showDisk`（默认 true）、`showNetwork`（默认 true）
 
