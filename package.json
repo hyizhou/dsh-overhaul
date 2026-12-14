@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-oh",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "dsh_oh — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、Girlfriend 纯聊天预设，功能点各自独立成组件、可单独开关。",
@@ -33,7 +33,6 @@
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
       "platform": "web",
-      "immediately": true,
       "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
     }
   },

@@ -1601,53 +1601,64 @@ window.__ModuleLoader__.load({
 
     /** 注册技能管理器 UI：侧栏图标 + 主栏面板。返回卸载函数。 */
     function registerSkillManagerUI(ctx) {
-      const offIcon = ctx.slots.inject('sidebar.panellist', function () {
-        return ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: 'skills',
-          order: 20,
-          label: '技能',
-        }, function SidebarIcon() {
-          return h('svg', {
-            viewBox: '0 0 24 24', width: '20', height: '20',
-            fill: 'none', style: { display: 'block' },
-          },
-            h('path', {
-              d: 'M12 2L4 5v6c0 5 3.5 9.5 8 11 4.5-1.5 8-6 8-11V5l-8-3z',
-              stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none',
-            })
-          );
+      try {
+        const offIcon = ctx.slots.inject('sidebar.panellist', function () {
+          return ctx.slots.register({
+            name: 'sidebar.panellist',
+            id: 'skills',
+            order: 20,
+            label: '技能',
+          }, function SidebarIcon() {
+            return h('svg', {
+              viewBox: '0 0 24 24', width: '20', height: '20',
+              fill: 'none', style: { display: 'block' },
+            },
+              h('path', {
+                d: 'M12 2L4 5v6c0 5 3.5 9.5 8 11 4.5-1.5 8-6 8-11V5l-8-3z',
+                stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none',
+              })
+            );
+          });
         });
-      });
-      const offMain = ctx.slots.inject('main', function () {
-        return ctx.slots.register({
-          name: 'main',
-          key: 'skills',
-        }, function MainPanel() {
-          return h(SkillManagerPanel);
+        const offMain = ctx.slots.inject('main', function () {
+          return ctx.slots.register({
+            name: 'main',
+            key: 'skills',
+          }, function MainPanel() {
+            return h(SkillManagerPanel);
+          });
         });
-      });
-      return function () { offMain(); offIcon(); };
+        return function () { offMain(); offIcon(); };
+      } catch (error) {
+        // 重复注册等竞态只降级为告警，不拖垮本模块的其余功能。
+        console.warn('[dsh-oh] skill-manager UI 注册失败:', error);
+        return function () {};
+      }
     }
 
     /** 注册浮窗资源监控 UI：词典 + shell.overlay 胶囊浮窗。返回卸载函数。 */
     function registerFloatMonitorUI(ctx) {
-      const NS = 'float-monitor';
-      const offLocale = ctx.effect(
-        () => ctx.locale.register(NS, { zh: fmZh, en: fmEn }),
-        'dsh-oh: float-monitor dictionaries',
-      );
-      const t = ctx.locale.bind(NS);
-      const offSlot = ctx.slots.inject('shell.overlay', () =>
-        ctx.slots.register({
-          name: 'shell.overlay',
-          id: 'dsh-oh-float-monitor',
-          order: 100,
-          locale: NS,
-          inject: () => ({ t }),
-        }, FloatMonitor),
-      );
-      return function () { offSlot(); offLocale(); };
+      try {
+        const NS = 'float-monitor';
+        const offLocale = ctx.effect(
+          () => ctx.locale.register(NS, { zh: fmZh, en: fmEn }),
+          'dsh-oh: float-monitor dictionaries',
+        );
+        const t = ctx.locale.bind(NS);
+        const offSlot = ctx.slots.inject('shell.overlay', () =>
+          ctx.slots.register({
+            name: 'shell.overlay',
+            id: 'dsh-oh-float-monitor',
+            order: 100,
+            locale: NS,
+            inject: () => ({ t }),
+          }, FloatMonitor),
+        );
+        return function () { offSlot(); offLocale(); };
+      } catch (error) {
+        console.warn('[dsh-oh] float-monitor UI 注册失败:', error);
+        return function () {};
+      }
     }
 
     // ── Plugin registration ───────────────────────────────────────
