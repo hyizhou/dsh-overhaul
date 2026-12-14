@@ -1641,21 +1641,26 @@ window.__ModuleLoader__.load({
     // ══════════════════════════════════════════════════════════════
     // Section 2b: Login Hider（开关代理：禁用宿主账号相关插件组）
     //
-    // 本组件开启时，禁用宿主的一组账号插件；关闭时恢复。
-    // 翻转动作放在 Client 而不是 Host：Host 组件是在 HMR 事务里被加载的，
-    // setPluginEnabled 内部走 hmr.runExclusive 会以「事务不能嵌套」拒绝，且
-    // ALS 上下文被所有异步分支继承，重试无效；Client 的 remote 调用从
-    // gateway 根上下文进入，不在事务内。
+    // 本组件开启时，禁用宿主的一组账号插件。翻转动作放在 Client 而不是
+    // Host：Host 组件是在 HMR 事务里被加载的，setPluginEnabled 内部走
+    // hmr.runExclusive 会以「事务不能嵌套」拒绝，且 ALS 上下文被所有异步
+    // 分支继承，重试无效；Client 的 remote 调用从 gateway 根上下文进入，
+    // 不在事务内。
     //
     // 依赖组（顺序有意义）：
     //   禁用：先禁依赖者 ui-account-notifications（硬 inject accountUi），再禁
     //         提供者 ui-settings-account。反过来做会让 notifications 卡在
     //         「waiting for activation」，插件页同步时报错。
-    //   恢复：先恢复提供者，再恢复依赖者。
     //
-    // 对账语义：探针路由存在 = 组件开着 → 禁用；路由消失 = 组件关了 → 由
-    // register 返回的卸载函数恢复。只恢复「自己关掉的」，目标本就禁用时
-    // 不动它、也不替别人开。
+    // 卸载语义（不是对称的——刻意如此）：
+    //   · 禁用完成后卸载 → 不恢复。宿主 writePluginEnabled 会把「启用且
+    //     等于 bundle 默认」的行从 profile 里剪除，一旦恢复就再也持久化
+    //     不住，重启后登录入口会回来。所以「关闭本组件」= 「不再维持禁用」，
+    //     宿主行保持原状；要重新显示登录入口，去插件页手动开。
+    //   · 禁用进行到一半被卸载 → 回滚已禁的部分，避免停在「只禁了依赖者、
+    //     提供者还在」的中间态。
+    //
+    // 对账语义：探针路由存在 = 组件开着 → 禁用。只禁「原本开着的」。
     // ================================================================
 
     loginHider: defineFeature('loginHider', function () {
@@ -1693,7 +1698,9 @@ window.__ModuleLoader__.load({
 
     function registerLoginHider(ctx) {
       let disposed = false;
-      /** 本组件亲手关掉的行（恢复时倒序处理）。 */
+      /** 禁用流程是否已完整跑完（决定卸载时要不要回滚）。 */
+      let settled = false;
+      /** 本轮亲手关掉的行（仅供中途卸载时回滚）。 */
       const weDisabled = [];
       void (async () => {
         try {
@@ -1706,32 +1713,38 @@ window.__ModuleLoader__.load({
             if (row.readOnlyReason) { console.warn(`[dsh-oh] login-hider: ${id} 不可修改（${row.readOnlyReason}），跳过`); continue; }
             await lhSetEnabled(ctx, id, false);
             weDisabled.push(id);
-            if (disposed) break; // 卸载函数会接手恢复
+            if (disposed) break; // 中途卸载：回滚已禁的部分
           }
         } catch (error) {
           console.warn('[dsh-oh] login-hider: 禁用失败:', error?.message ?? error);
         }
-        // 若禁用过程中已被卸载，卸载函数可能已经跑过（当时列表为空）；这里补恢复。
-        if (disposed) await lhRestoreAll(ctx, weDisabled);
+        // 到这里要么完整跑完、要么出错、要么中途被卸载。只有"中途被卸载"
+        // 才回滚：此时 settled 仍为 false 且 disposed 为 true。
+        if (disposed) { await lhRollback(ctx, weDisabled); return; }
+        settled = true;
       })();
       return function () {
         disposed = true;
-        void lhRestoreAll(ctx, weDisabled);
+        // 正常卸载（禁用已完成）：不恢复。宿主的 writePluginEnabled 会把
+        // 「启用且等于 bundle 默认」的行从 profile 里剪除，一旦恢复就再也
+        // 持久化不住，重启后登录入口会回来。所以关闭本组件只表示「不再
+        // 维持禁用」，宿主行保持原状；要重新显示登录入口，去插件页手动开。
+        if (settled) return;
+        // 禁用尚未完成就被卸载：由上面的 async 收尾回滚（它持有列表）。
       };
     }
 
-    /** 倒序恢复（依赖者在后）。逐行独立，一行失败不拖累其它行。 */
-    async function lhRestoreAll(ctx, weDisabled) {
+    /** 倒序回滚（依赖者在后）。逐行独立，一行失败不拖累其它行。 */
+    async function lhRollback(ctx, weDisabled) {
       while (weDisabled.length) {
         const id = weDisabled.pop();
         try {
           await lhSetEnabled(ctx, id, true);
         } catch (error) {
-          console.warn('[dsh-oh] login-hider: 恢复失败:', error?.message ?? error);
+          console.warn('[dsh-oh] login-hider: 回滚失败:', error?.message ?? error);
         }
       }
     }
-
     return {
       probe: LH_PING,
       register: registerLoginHider,

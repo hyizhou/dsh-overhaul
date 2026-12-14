@@ -4,7 +4,13 @@
  * 以「开关代理」的方式隐藏侧栏「更多」菜单里的「登录」项：
  *   本组件开启  →  禁用宿主的账号插件组（ui-settings-account 及其
  *                   硬依赖者 ui-account-notifications）
- *   本组件关闭  →  重新启用它们
+ *   本组件关闭  →  停止维持禁用（宿主行保持原状，不主动恢复）
+ *
+ * 为什么关闭时不恢复：宿主 plugin-manager 的 writePluginEnabled 会把
+ * 「启用且等于 bundle 默认状态」的行从 profile patch 里剪除（视为冗余）。
+ * 主动恢复 → 行被删 → 容器重启后按 bundle 默认重新启用 → 登录入口回来。
+ * 实测踩过：notifications 的禁用行留住了、settings-account 的被剪掉。
+ * 要重新显示登录入口，用户在插件页手动开即可。
  *
  * 为什么是禁整个插件而不是 CSS 隐藏：
  * 该菜单由 @deepseek-ai/dsh-client-ui-settings-account 的 AccountMenu 以
@@ -16,7 +22,7 @@
  * 为什么是「组」：ui-account-notifications 硬 inject 了 settings-account
  * 提供的 accountUi。只禁 settings-account 会让 notifications 永远卡在
  * 「waiting for activation」，插件页同步时报「未能完成同步」。所以必须
- * 连带禁用，且顺序有意义：禁用时先依赖者后提供者，恢复时反过来。
+ * 连带禁用，且顺序有意义：禁用时先依赖者后提供者。
  * （翻转顺序由 client.js 的 LH_GROUP 负责。）
  *
  * 为什么翻转动作放在 Client 而不是这里：

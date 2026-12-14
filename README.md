@@ -7,7 +7,7 @@
 | `dsh-oh-skill-manager` | `@local/dsh-oh/skill-manager` | 技能管理器（技能面板 UI + HTTP 路由） | 原 `@local/skill-manager` |
 | `dsh-oh-float-monitor` | `@local/dsh-oh/float-monitor` | 浮窗资源监控（采样路由 + 胶囊浮窗 UI） | 原 `@local/dsh-float-monitor` |
 | `dsh-oh-girlfriend` | `@local/dsh-oh/girlfriend` | Girlfriend 纯聊天预设（agentPresets 注册 + 工具屏蔽） | 原 `@local/dsh-girlfriend-preset` |
-| `dsh-oh-login-hider` | `@local/dsh-oh/login-hider` | 隐藏「更多」菜单里的「登录」项（开关代理：开→禁用宿主账号插件组，关→恢复） | 新增 |
+| `dsh-oh-login-hider` | `@local/dsh-oh/login-hider` | 隐藏「更多」菜单里的「登录」项（开关代理：开→禁用宿主账号插件组；关→停止维持，不主动恢复） | 新增 |
 
 功能说明与配置项见 [docs/DETAIL.md](docs/DETAIL.md)。
 
