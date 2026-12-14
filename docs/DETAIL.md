@@ -33,12 +33,16 @@
 
 ### 4. 隐藏登录入口（组件行 `dsh-oh-login-hider`）
 
-隐藏侧栏底部「更多」菜单（账户菜单）里**未登录状态下的「登录」项**。这里的「登录」指 DeepSeek 模型账号凭据登录，与 Web 会话登录无关。
+以**开关代理**的方式隐藏侧栏底部「更多」菜单里的「登录」项：
 
-- 实现方式：Client 注入一条 CSS，按菜单的语义类名 `signedOutMenu`（只在未登录时挂上）命中容器并隐藏末项
-- 登录后该类名消失、菜单末项变为「退出登录」，不受影响
-- 选择器不依赖 CSS-modules 的 hash 前缀，只匹配语义名，宿主升级换 hash 也不受影响
-- 组件关闭时自动移除注入的样式
+- **本组件开启** → 禁用宿主的 `ui-settings-account`（账号菜单、登录、意见反馈、设置里的账号页、欠费提醒一并不再加载）
+- **本组件关闭** → 恢复启用 `ui-settings-account`
+
+这里的「登录」指 DeepSeek 模型账号凭据登录，与 Web 会话登录无关。该菜单由宿主 `settings-account` 以 portal 渲染、不挂任何插件 slot，宿主也未提供单项开关，因此直接通过 `pluginManager` 翻转整个插件行，干净且完全可逆。
+
+- 翻转动作由 Client 半体在对账时执行（Host 组件在 HMR 事务内加载，无法在其中调用 `setPluginEnabled`——事务不可嵌套且上下文会被所有异步分支继承）；Host 侧只提供探针路由 `/api/login-hider/ping` 表示「组件开着」
+- 只记录「原本是开着的」才在卸载时恢复；目标本就禁用时不动它、也不替别人开
+- 依赖关系已核对：聊天主界面不依赖它；朗读 / 语音输入对它的 `accountSignIn` 是可选注入，缺失即跳过、不报错
 
 ## 开关方式
 
@@ -46,13 +50,13 @@
 - **`plugin_manager`**：`set_plugin` 行 id（`dsh-oh-skill-manager` / `dsh-oh-float-monitor` / `dsh-oh-girlfriend` / `dsh-oh-login-hider`）+ `enabled`。
 - **用户补丁层**：覆盖对应行的 `disabled` 或 `config`。
 
-Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/login-hider/ping`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面。
+Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/login-hider/ping`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Girlfriend 为纯 Host 侧预设，无需探测）。
 
 ## 数据通道
 
 - `/skill-manager/*` → 技能管理路由（登录态）
 - `GET /api/float-monitor/snapshot` → 最新快照 + 历史环形缓冲（匿名路由，供浮窗轮询）
-- `GET /api/login-hider/ping` → 探针（匿名路由，仅作组件存活信号）
+- `GET /api/login-hider/ping` → 探针（匿名路由，表示组件开着；Client 据此翻转宿主账号插件）
 
 ## 目录结构
 

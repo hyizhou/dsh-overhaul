@@ -9,7 +9,8 @@
  * Client 周期期探测各功能点的 Host 路由是否存活：
  *   - /skill-manager/list            存活 → 挂载侧栏“技能”面板图标 + 主栏管理面板
  *   - /api/float-monitor/snapshot    存活 → 挂载 shell.overlay 半透明资源胶囊浮窗
- *   - /api/login-hider/ping          存活 → 注入 CSS 隐藏「更多」菜单里的「登录」项
+ *   - /api/login-hider/ping          存活 → 禁用宿主 ui-settings-account；消失 → 恢复
+ * （Girlfriend 预设为纯 Host 侧功能点，无需探测）
  * 组件开关翻转（路由出现/消失）后，页面会在数秒内自动挂载/卸载对应 UI。
  */
 
@@ -1638,41 +1639,70 @@ window.__ModuleLoader__.load({
     }), // ← floatMonitor
 
     // ══════════════════════════════════════════════════════════════
-    // Section 2b: Login Hider（隐藏「更多」菜单里的「登录」项）
+    // Section 2b: Login Hider（开关代理：禁用宿主 ui-settings-account）
     //
-    // 纯 CSS 注入。目标菜单由宿主 settings-account 的 AccountMenu 以
-    // portal 渲染，不挂任何插件 slot，宿主也未提供开关；Slots 服务没有
-    // 移除他人注册项的 API。因此按菜单的语义类名 signedOutMenu（只在
-    // 未登录时挂上）命中容器，再隐藏其最后一行——源码里「登录」恒为
-    // items 数组最后一项（登录后该类名消失、末项变为「退出登录」，不受影响）。
+    // 本组件开启时，把宿主的 ui-settings-account（账号菜单 / 登录 / 反馈 /
+    // 账号页 / 欠费提醒）整行禁用；关闭时恢复。翻转动作放在 Client 而不是
+    // Host：Host 组件是在 HMR 事务里被加载的，setPluginEnabled 内部走
+    // hmr.runExclusive 会以「事务不能嵌套」拒绝，且 ALS 上下文被所有异步
+    // 分支继承，重试无效；Client 的 remote 调用从 gateway 根上下文进入，
+    // 不在事务内。
     //
-    // 选择器的三个锚点全部来自源码里的语义属性，不依赖 CSS-modules 的
-    // hash 前缀（宿主升级换 hash 也不受影响）：
-    //   [role="menu"][class*="signedOutMenu"]   AccountMenu.listClassName
-    //   > [role="presentation"]                 primitives/Menu.tsx 的 viewport
-    //   > :last-child                           MenuRow 的 itemWrap，末行即「登录」
-    // 注意 menuitem 不是 menu 的直接子元素（隔 viewport + itemWrap 两层），
-    // 直接写 `> [role="menuitem"]:last-child` 匹配不到——实测踩过。
+    // 对账语义：探针路由存在 = 组件开着 → 禁用目标；路由消失 = 组件关了
+    // → 由 register 返回的卸载函数恢复目标。register / unregister 天然对称。
     // ================================================================
 
     loginHider: defineFeature('loginHider', function () {
     const LH_PING = '/api/login-hider/ping';
-    const LH_STYLE_ID = 'dsh-oh-login-hider';
-    const LH_CSS = '[role="menu"][class*="signedOutMenu"] > [role="presentation"] > :last-child{display:none!important}';
+    /** dsh-web-app bundle 里负责账号菜单的插件行。 */
+    const LH_TARGET = 'include:ui-settings-account';
+
+    /** Remote 调用统一返回 { ok, value } 或 { ok:false, error }；这里解包并统一抛错。 */
+    async function lhRemote(promise, what) {
+      const result = await promise;
+      if (result && typeof result === 'object' && 'ok' in result) {
+        if (!result.ok) throw new Error(result.error?.message ?? result.error?.diagnostic ?? JSON.stringify(result.error ?? result));
+        return result.value;
+      }
+      return result;
+    }
+
+    async function lhSetEnabled(ctx, enabled) {
+      const result = await lhRemote(ctx.remote.pluginManager.setPluginEnabled(LH_TARGET, enabled), 'setPluginEnabled');
+      if (result?.application === 'failed' || result?.error) {
+        throw new Error(result?.error?.message ?? result?.error?.diagnostic ?? result?.application ?? 'unknown');
+      }
+      return result;
+    }
 
     function registerLoginHider(ctx) {
-      try {
-        const style = document.createElement('style');
-        style.id = LH_STYLE_ID;
-        style.textContent = LH_CSS;
-        document.head.appendChild(style);
-        return function () {
-          style.remove();
-        };
-      } catch (error) {
-        console.warn('[dsh-oh] login-hider 注入失败:', error);
-        return function () {};
-      }
+      let disposed = false;
+      let weDisabledIt = false;
+      void (async () => {
+        try {
+          // 目标本就禁用时不动它：卸载也不替别人开。
+          const plugins = await lhRemote(ctx.remote.pluginManager.listPlugins(), 'listPlugins');
+          if (disposed) return;
+          if (!Array.isArray(plugins)) throw new Error(`listPlugins 返回非数组: ${typeof plugins}`);
+          const target = plugins.find((p) => p.entryId === LH_TARGET);
+          if (!target) { console.warn('[dsh-oh] login-hider: 未找到目标插件行', LH_TARGET); return; }
+          if (target.enabled !== true) return;
+          await lhSetEnabled(ctx, false);
+          // 若禁用成功的瞬间已被卸载，由卸载函数负责恢复。
+          weDisabledIt = true;
+          if (disposed) await lhSetEnabled(ctx, true).catch(() => {});
+        } catch (error) {
+          console.warn('[dsh-oh] login-hider: 禁用失败:', error?.message ?? error);
+        }
+      })();
+      return function () {
+        disposed = true;
+        if (!weDisabledIt) return;
+        weDisabledIt = false;
+        void lhSetEnabled(ctx, true).catch((error) => {
+          console.warn('[dsh-oh] login-hider: 恢复失败:', error?.message ?? error);
+        });
+      };
     }
 
     return {
@@ -1690,7 +1720,9 @@ window.__ModuleLoader__.load({
     // ── Plugin registration ───────────────────────────────────────
 
     return {
-      inject: ['slots', 'locale'],
+      // remote / remote.pluginManager：Login Hider 通过它翻转宿主账号插件
+      // （cordis 访问守卫要求显式声明，否则报 "cannot get property without inject"）。
+      inject: ['slots', 'locale', 'remote', 'remote.pluginManager'],
       apply: function (ctx) {
         /** 功能名 → 当前生效的卸载函数（null 表示未挂载）。 */
         const active = new Map(Object.keys(FEATURES).map((name) => [name, null]));

@@ -7,7 +7,7 @@
 | `dsh-oh-skill-manager` | `@local/dsh-oh/skill-manager` | 技能管理器（技能面板 UI + HTTP 路由） | 原 `@local/skill-manager` |
 | `dsh-oh-float-monitor` | `@local/dsh-oh/float-monitor` | 浮窗资源监控（采样路由 + 胶囊浮窗 UI） | 原 `@local/dsh-float-monitor` |
 | `dsh-oh-girlfriend` | `@local/dsh-oh/girlfriend` | Girlfriend 纯聊天预设（agentPresets 注册 + 工具屏蔽） | 原 `@local/dsh-girlfriend-preset` |
-| `dsh-oh-login-hider` | `@local/dsh-oh/login-hider` | 隐藏「更多」菜单里的「登录」项（探针路由 + CSS 注入） | 新增 |
+| `dsh-oh-login-hider` | `@local/dsh-oh/login-hider` | 隐藏「更多」菜单里的「登录」项（开关代理：开→禁用宿主 ui-settings-account，关→恢复） | 新增 |
 
 功能说明与配置项见 [docs/DETAIL.md](docs/DETAIL.md)。
 
@@ -32,7 +32,7 @@ node scripts/validate.js
 2. **`plugin_manager` 工具**：`set_plugin` 传入行 id（如 `dsh-oh-float-monitor`）与 `enabled`。
 3. **cordis.patch.yml**：在用户补丁层覆盖对应行的 `disabled` 或 `config`。
 
-Client 侧 UI 会自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由，路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Girlfriend 为纯 Host 侧预设，无需探测）。
+Client 侧 UI 会自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由，路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Girlfriend 为纯 Host 侧预设，无需探测；Login Hider 的探针存在即禁用宿主账号插件、消失即恢复）。
 
 ## 各组件配置（cordis.patch.yml 对应行的 config）
 
@@ -78,7 +78,7 @@ dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
 │   │   ├── locale/
 │   │   └── icon.svg
 │   └── login-hider/           ← @local/dsh-oh/login-hider
-│       ├── host.js            ← 仅探针路由（apply + Config）
+│       ├── host.js            ← 仅探针路由（apply + Config）；翻转动作在 client.js
 │       ├── locale/
 │       └── icon.svg
 ├── locale/                    ← 包级标题/描述/详情页指针
