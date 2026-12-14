@@ -3,7 +3,7 @@
   "version": "1.0.1",
   "private": true,
   "type": "module",
-  "description": "dsh_oh — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、Girlfriend 纯聊天预设，功能点各自独立成组件、可单独开关。",
+  "description": "dsh_oh — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、Girlfriend 纯聊天预设、隐藏登录入口，功能点各自独立成组件、可单独开关。",
   "exports": {
     ".": "./index.js",
     "./skill-manager": "./features/skill-manager/host.js",
@@ -16,6 +16,9 @@
     "./girlfriend/locale/*.json": "./features/girlfriend/locale/*.json",
     "./girlfriend/icon": "./features/girlfriend/icon.svg",
     "./girlfriend-restrict": "./features/girlfriend/restrict.js",
+    "./login-hider": "./features/login-hider/host.js",
+    "./login-hider/locale/*.json": "./features/login-hider/locale/*.json",
+    "./login-hider/icon": "./features/login-hider/icon.svg",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"

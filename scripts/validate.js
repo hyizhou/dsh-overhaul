@@ -7,7 +7,7 @@
  *
  * 检查项：
  *   1. package.json 必填字段 / exports / files / engines.dsh
- *   2. cordis.patch.yml 三行功能组件（dsh-oh-skill-manager / dsh-oh-float-monitor / dsh-oh-girlfriend）
+ *   2. cordis.patch.yml 四行功能组件（dsh-oh-skill-manager / dsh-oh-float-monitor / dsh-oh-girlfriend / dsh-oh-login-hider）
  *   3. locale/en.json、locale/zh.json 及各功能点 locale 的 meta 字段
  *   4. 包图标与各功能点图标有效且 ≤ 256 KiB
  *   5. docs/DETAIL.md 存在（meta.detail 指向）
@@ -16,7 +16,7 @@
  *   8. 无遗留 {{PLACEHOLDER}} 占位符
  */
 
-import { readFileSync, existsSync, statSync, mkdtempSync, copyFileSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, mkdtempSync, copyFileSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -95,6 +95,9 @@ if (pkg) {
     './girlfriend/locale/*.json',
     './girlfriend/icon',
     './girlfriend-restrict',
+    './login-hider',
+    './login-hider/locale/*.json',
+    './login-hider/icon',
     './client',
     './icon',
   ]) {
@@ -130,7 +133,7 @@ if (!existsSync(patchPath)) {
   const patch = readFileSync(patchPath, 'utf-8');
   if (!patch.includes('- insert:')) fail('missing "- insert:" directive');
   else ok('has "- insert:" directive');
-  for (const row of ['dsh-oh-skill-manager', 'dsh-oh-float-monitor', 'dsh-oh-girlfriend']) {
+  for (const row of ['dsh-oh-skill-manager', 'dsh-oh-float-monitor', 'dsh-oh-girlfriend', 'dsh-oh-login-hider']) {
     if (!patch.includes(`id: ${row}`)) fail(`missing component row "id: ${row}"`);
     else ok(`component row: ${row}`);
   }
@@ -141,15 +144,19 @@ if (!existsSync(patchPath)) {
 
 // ── 3. locale ──────────────────────────────────────────────────────
 console.log('\n── locale ──');
+// Discover every features/*/ directory so new features are covered without
+// editing this list (each must ship locale/{en,zh}.json and icon.svg).
+const featureDirs = existsSync(join(dir, 'features'))
+  ? readdirSync(join(dir, 'features'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+  : [];
+if (featureDirs.length === 0) warn('features/ has no feature directories');
 const localeFiles = [
   join(dir, 'locale', 'en.json'),
   join(dir, 'locale', 'zh.json'),
-  join(dir, 'features', 'skill-manager', 'locale', 'en.json'),
-  join(dir, 'features', 'skill-manager', 'locale', 'zh.json'),
-  join(dir, 'features', 'float-monitor', 'locale', 'en.json'),
-  join(dir, 'features', 'float-monitor', 'locale', 'zh.json'),
-  join(dir, 'features', 'girlfriend', 'locale', 'en.json'),
-  join(dir, 'features', 'girlfriend', 'locale', 'zh.json'),
+  ...featureDirs.flatMap((name) => [
+    join(dir, 'features', name, 'locale', 'en.json'),
+    join(dir, 'features', name, 'locale', 'zh.json'),
+  ]),
 ];
 for (const localePath of localeFiles) {
   const label = localePath.replace(dir + '/', '');
@@ -170,9 +177,7 @@ for (const localePath of localeFiles) {
 console.log('\n── icons ──');
 for (const iconPath of [
   join(dir, 'icon.svg'),
-  join(dir, 'features', 'skill-manager', 'icon.svg'),
-  join(dir, 'features', 'float-monitor', 'icon.svg'),
-  join(dir, 'features', 'girlfriend', 'icon.svg'),
+  ...featureDirs.map((name) => join(dir, 'features', name, 'icon.svg')),
 ]) {
   if (!existsSync(iconPath)) {
     warn(`${iconPath.replace(dir + '/', '')} not found (default artwork would be used)`);
@@ -199,10 +204,12 @@ else {
 console.log('\n── JavaScript ──');
 checkSyntax(join(dir, 'index.js'), 'esm');
 checkSyntax(join(dir, 'client.js'), 'script');
-checkSyntax(join(dir, 'features', 'skill-manager', 'host.js'), 'esm');
-checkSyntax(join(dir, 'features', 'float-monitor', 'host.js'), 'esm');
-checkSyntax(join(dir, 'features', 'girlfriend', 'preset.js'), 'esm');
-checkSyntax(join(dir, 'features', 'girlfriend', 'restrict.js'), 'esm');
+// Every .js under features/ (host, preset, restrict, ...) as ESM.
+const featureScripts = featureDirs.flatMap((name) =>
+  readdirSync(join(dir, 'features', name)).filter((f) => f.endsWith('.js')).map((f) => join(dir, 'features', name, f)),
+);
+if (featureScripts.length === 0) warn('features/ has no JavaScript files');
+for (const script of featureScripts) checkSyntax(script, 'esm');
 
 // ── 7. client module id ────────────────────────────────────────────
 const clientPath = join(dir, 'client.js');

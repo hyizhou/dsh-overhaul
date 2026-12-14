@@ -17,3 +17,6 @@
         deny:
           - mcp__webSearch__load_tools
           - mcp__webReader__load_tools
+    - id: dsh-oh-login-hider
+      name: '@local/dsh-oh/login-hider'
+      config: {}

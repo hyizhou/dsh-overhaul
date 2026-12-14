@@ -7,6 +7,7 @@
 | `dsh-oh-skill-manager` | `@local/dsh-oh/skill-manager` | 技能管理器（技能面板 UI + HTTP 路由） | 原 `@local/skill-manager` |
 | `dsh-oh-float-monitor` | `@local/dsh-oh/float-monitor` | 浮窗资源监控（采样路由 + 胶囊浮窗 UI） | 原 `@local/dsh-float-monitor` |
 | `dsh-oh-girlfriend` | `@local/dsh-oh/girlfriend` | Girlfriend 纯聊天预设（agentPresets 注册 + 工具屏蔽） | 原 `@local/dsh-girlfriend-preset` |
+| `dsh-oh-login-hider` | `@local/dsh-oh/login-hider` | 隐藏「更多」菜单里的「登录」项（探针路由 + CSS 注入） | 新增 |
 
 功能说明与配置项见 [docs/DETAIL.md](docs/DETAIL.md)。
 
@@ -52,12 +53,14 @@ Client 侧 UI 会自动跟随：`client.js` 每 5 秒探测各功能点的 Host 
 
 `dsh-oh-skill-manager` 行：无配置项。
 
+`dsh-oh-login-hider` 行：无配置项。
+
 ## 目录结构
 
 ```
 dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
 ├── package.json               ← 包清单（每个功能点一个子路径插件 + locale + icon）
-├── cordis.patch.yml           ← 三行组件 + 各自默认配置
+├── cordis.patch.yml           ← 四行组件 + 各自默认配置
 ├── index.js                   ← 包根占位（功能全部在子路径插件中）
 ├── client.js                  ← Client 入口：功能 UI + 组件存活探测
 ├── features/
@@ -69,9 +72,13 @@ dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
 │   │   ├── host.js            ← 采样循环 + 快照路由（apply + Config）
 │   │   ├── locale/
 │   │   └── icon.svg
-│   └── girlfriend/            ← @local/dsh-oh/girlfriend
-│       ├── preset.js          ← 预设定义 + agentPresets 注册（apply + Config）
-│       ├── restrict.js        ← 预设内部子插件：屏蔽 MCP 加载器工具
+│   ├── girlfriend/            ← @local/dsh-oh/girlfriend
+│   │   ├── preset.js          ← 预设定义 + agentPresets 注册（apply + Config）
+│   │   ├── restrict.js        ← 预设内部子插件：屏蔽 MCP 加载器工具
+│   │   ├── locale/
+│   │   └── icon.svg
+│   └── login-hider/           ← @local/dsh-oh/login-hider
+│       ├── host.js            ← 仅探针路由（apply + Config）
 │       ├── locale/
 │       └── icon.svg
 ├── locale/                    ← 包级标题/描述/详情页指针
@@ -85,7 +92,7 @@ dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
 2. 新建 `features/<name>/host.js`，导出 `Config`（`~standard` 校验）与 `apply(ctx, config)`，内部用 `ctx.effect` / `ctx.inject([...], cb)` 注册资源。
 3. 配套 `locale/{en,zh}.json`（组件标题/描述）与 `icon.svg`（组件图标）。
 4. `cordis.patch.yml` 增加一行组件（`id: dsh-oh-<name>`、`name: '@local/dsh-oh/<name>'`、`config` 默认值）。
-5. `package.json` 的 `exports` 暴露 `./<name>`、`./<name>/locale/*.json`、`./<name>/icon`；若需要 Client UI，在 `client.js` 增加分区组件并加入 `FEATURE_PROBES` 探测。
+5. `package.json` 的 `exports` 暴露 `./<name>`、`./<name>/locale/*.json`、`./<name>/icon`；若需要 Client UI，在 `client.js` 的 `FEATURES` 表追加一项 `defineFeature` 闭包（返回 `{ probe, register(ctx) }`），对账循环会自动纳入。
 6. 更新 `docs/DETAIL.md`、`README.md`；`node scripts/validate.js` 通过后安装验证。
 
 ## 开发约定

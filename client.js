@@ -9,6 +9,7 @@
  * Client 周期期探测各功能点的 Host 路由是否存活：
  *   - /skill-manager/list            存活 → 挂载侧栏“技能”面板图标 + 主栏管理面板
  *   - /api/float-monitor/snapshot    存活 → 挂载 shell.overlay 半透明资源胶囊浮窗
+ *   - /api/login-hider/ping          存活 → 注入 CSS 隐藏「更多」菜单里的「登录」项
  * 组件开关翻转（路由出现/消失）后，页面会在数秒内自动挂载/卸载对应 UI。
  */
 
@@ -1635,6 +1636,50 @@ window.__ModuleLoader__.load({
       register: registerFloatMonitorUI,
     };
     }), // ← floatMonitor
+
+    // ══════════════════════════════════════════════════════════════
+    // Section 2b: Login Hider（隐藏「更多」菜单里的「登录」项）
+    //
+    // 纯 CSS 注入。目标菜单由宿主 settings-account 的 AccountMenu 以
+    // portal 渲染，不挂任何插件 slot，宿主也未提供开关；Slots 服务没有
+    // 移除他人注册项的 API。因此按菜单的语义类名 signedOutMenu（只在
+    // 未登录时挂上）命中容器，再隐藏其最后一行——源码里「登录」恒为
+    // items 数组最后一项（登录后该类名消失、末项变为「退出登录」，不受影响）。
+    //
+    // 选择器的三个锚点全部来自源码里的语义属性，不依赖 CSS-modules 的
+    // hash 前缀（宿主升级换 hash 也不受影响）：
+    //   [role="menu"][class*="signedOutMenu"]   AccountMenu.listClassName
+    //   > [role="presentation"]                 primitives/Menu.tsx 的 viewport
+    //   > :last-child                           MenuRow 的 itemWrap，末行即「登录」
+    // 注意 menuitem 不是 menu 的直接子元素（隔 viewport + itemWrap 两层），
+    // 直接写 `> [role="menuitem"]:last-child` 匹配不到——实测踩过。
+    // ================================================================
+
+    loginHider: defineFeature('loginHider', function () {
+    const LH_PING = '/api/login-hider/ping';
+    const LH_STYLE_ID = 'dsh-oh-login-hider';
+    const LH_CSS = '[role="menu"][class*="signedOutMenu"] > [role="presentation"] > :last-child{display:none!important}';
+
+    function registerLoginHider(ctx) {
+      try {
+        const style = document.createElement('style');
+        style.id = LH_STYLE_ID;
+        style.textContent = LH_CSS;
+        document.head.appendChild(style);
+        return function () {
+          style.remove();
+        };
+      } catch (error) {
+        console.warn('[dsh-oh] login-hider 注入失败:', error);
+        return function () {};
+      }
+    }
+
+    return {
+      probe: LH_PING,
+      register: registerLoginHider,
+    };
+    }), // ← loginHider
 
     }; // ← FEATURES
 

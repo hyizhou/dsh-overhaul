@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hide sign-in entry",
+    "description": "Hides the \"Sign in\" item in the sidebar \"More\" menu (the DeepSeek model-account sign-in, unrelated to the web session)."
+  }
+}
