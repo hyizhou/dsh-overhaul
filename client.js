@@ -181,7 +181,7 @@ window.__ModuleLoader__.load({
 .sm-textarea{font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:13px;line-height:1.75;min-height:220px;resize:vertical}
 .sm-form-fill{flex:1;min-height:0;display:flex;flex-direction:column}
 .sm-textarea-fill{flex:1;min-height:60vh;resize:none}
-.sm-grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sm-textarea-desc{width:100%;min-height:0;resize:vertical;line-height:1.6}
 .sm-field-err{margin-top:6px;font-size:12px;color:var(--dsw-alias-state-error-primary)}
 .sm-foot{display:flex;align-items:center;gap:10px;margin-top:18px}
 .sm-foot-hint{flex:1;font-size:12px;color:var(--dsw-alias-label-secondary);line-height:1.5}
@@ -202,7 +202,7 @@ window.__ModuleLoader__.load({
 .sm-toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:9px 16px;border-radius:12px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.2);z-index:10000;max-width:86vw}
 .sm-dot{width:8px;height:8px;border-radius:50%;flex:none}
 @media (prefers-reduced-motion:reduce){.sm-card,.sm-btn,.sm-chevron{transition:none}.sm-card:hover{transform:none}.sm-skel{animation:none}}
-@media (max-width:768px){.sm-wrap:not(.sm-wrap-fill){padding:18px 14px 44px}.sm-wrap-fill{padding:14px 14px 14px}.sm-head{flex-wrap:wrap}.sm-titles{min-width:0}.sm-actions{width:100%;padding-top:0}.sm-actions .sm-btn{flex:1}.sm-hero{padding:14px}.sm-pre{max-height:48vh}.sm-grid2{grid-template-columns:1fr}.sm-foot{flex-wrap:wrap}.sm-foot .sm-btn{flex:1}.sm-danger{flex-wrap:wrap}}
+@media (max-width:768px){.sm-wrap:not(.sm-wrap-fill){padding:18px 14px 44px}.sm-wrap-fill{padding:14px 14px 14px}.sm-head{flex-wrap:wrap}.sm-titles{min-width:0}.sm-actions{width:100%;padding-top:0}.sm-actions .sm-btn{flex:1}.sm-hero{padding:14px}.sm-pre{max-height:48vh}.sm-foot{flex-wrap:wrap}.sm-foot .sm-btn{flex:1}.sm-danger{flex-wrap:wrap}}
 `;
 
     // ── Icons ───────────────────────────────────────────────────
@@ -356,34 +356,34 @@ window.__ModuleLoader__.load({
           title: '创建技能', sub: '保存到 DSH 技能目录 · 写完即可被新会话使用',
         }),
         h('form', { className: 'sm-form sm-form-fill', onSubmit: handleSubmit },
-          h('div', { className: 'sm-grid2', style: { marginBottom: '14px' } },
-            h('div', { className: 'sm-field', style: { marginBottom: '0' } },
-              h('label', { className: 'sm-label' }, '技能名称',
-                h('span', { className: 'sm-label-hint' }, 'kebab-case')),
-              h('input', {
-                className: 'sm-input',
-                type: 'text', placeholder: 'my-skill', autoFocus: true,
-                value: name,
-                onChange: function (e) { setName(e.target.value); },
-              }),
-              touched && !nameOk
-                ? h('div', { className: 'sm-field-err' }, !name.trim() ? '技能名称不能为空' : '仅限小写字母、数字与连字符')
-                : null),
-            h('div', { className: 'sm-field', style: { marginBottom: '0' } },
-              h('label', { className: 'sm-label' }, '简短描述',
-                h('span', { className: 'sm-label-hint' }, '可选')),
-              h('input', {
-                className: 'sm-input',
-                type: 'text', placeholder: '一句话说明这个技能的用途…',
-                value: description,
-                onChange: function (e) { setDescription(e.target.value); },
-              }))),
+          h('div', { className: 'sm-field' },
+            h('label', { className: 'sm-label' }, '技能名称',
+              h('span', { className: 'sm-label-hint' }, 'kebab-case · 用作目录名')),
+            h('input', {
+              className: 'sm-input',
+              type: 'text', placeholder: 'my-skill', autoFocus: true,
+              value: name,
+              onChange: function (e) { setName(e.target.value); },
+            }),
+            touched && !nameOk
+              ? h('div', { className: 'sm-field-err' }, !name.trim() ? '技能名称不能为空' : '仅限小写字母、数字与连字符')
+              : null),
+          h('div', { className: 'sm-field' },
+            h('label', { className: 'sm-label' }, '技能描述',
+              h('span', { className: 'sm-label-hint' }, '可选 · 多行')),
+            h('textarea', {
+              className: 'sm-input sm-textarea-desc',
+              rows: 2,
+              placeholder: '说明这个技能做什么、什么时候该用它…',
+              value: description,
+              onChange: function (e) { setDescription(e.target.value); },
+            })),
           h('div', { className: 'sm-field', style: { flex: '1', minHeight: '0', display: 'flex', flexDirection: 'column', marginBottom: '14px' } },
-            h('label', { className: 'sm-label' }, 'SKILL.md 内容',
-              h('span', { className: 'sm-label-hint' }, 'Markdown · 编辑区可随窗口放大')),
+            h('label', { className: 'sm-label' }, '正文',
+              h('span', { className: 'sm-label-hint' }, 'Markdown · 名称与描述会自动写入文件头，无需重复填写')),
             h('textarea', {
               className: 'sm-textarea sm-textarea-fill',
-              placeholder: '---\nname: my-skill\ndescription: ...\n---\n\n# My Skill\n\n...',
+              placeholder: '# My Skill\n\n在这里写技能的正文内容…\n\n名称和描述由上方表单自动生成 frontmatter，请勿再写 --- 包裹的元数据。',
               value: body,
               onChange: function (e) { setBody(e.target.value); },
             })),

@@ -144,6 +144,19 @@ function listAllSkills() {
 
 // ── Add skill (always to DSH dir) ─────────────────────────────────
 
+// Strip leading YAML frontmatter blocks from a skill body. The host writes
+// name/description itself from the form fields, so a frontmatter the user
+// typed into the editor (e.g. following a template) would otherwise be
+// duplicated in the saved SKILL.md. Loops so repeated blocks are all removed;
+// a `---` later in the text is a Markdown rule and is left alone.
+function stripFrontmatter(body) {
+  let out = String(body || '');
+  const leading = /^---\n[\s\S]*?\n---\n*/;
+  let m;
+  while ((m = out.match(leading)) !== null) out = out.slice(m[0].length);
+  return out.trimStart();
+}
+
 function addSkill(name, description, body) {
   const dir = SKILL_DIRS[WRITABLE_DIR];
 
@@ -158,7 +171,7 @@ function addSkill(name, description, body) {
   }
 
   mkdirSync(bundleDir, { recursive: true });
-  const content = `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}`;
+  const content = `---\nname: ${name}\ndescription: ${description}\n---\n\n${stripFrontmatter(body)}`;
   writeFileSync(join(bundleDir, 'SKILL.md'), content, 'utf-8');
 
   return { name, directory: WRITABLE_DIR, path: join(bundleDir, 'SKILL.md') };
