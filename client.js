@@ -100,7 +100,7 @@ window.__ModuleLoader__.load({
 .sm-page{height:100%;overflow-y:auto;scrollbar-gutter:stable;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
 .sm-page-fill{display:flex;flex-direction:column;align-items:center;overflow-y:auto;overflow-x:hidden}
 .sm-wrap{box-sizing:border-box;max-width:880px;margin:0 auto;padding:26px 24px 56px}
-.sm-wrap-fill{box-sizing:border-box;width:100%;max-width:880px;flex:none;margin:0;min-height:100%;display:flex;flex-direction:column;padding:26px 24px 16px}
+.sm-wrap-fill{box-sizing:border-box;width:100%;max-width:880px;flex:1;min-height:0;margin:0;display:flex;flex-direction:column;padding:26px 24px 16px}
 .sm-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:18px}
 .sm-logo{width:42px;height:42px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,var(--dsw-alias-button-primary-hover),var(--dsw-alias-button-primary-fill));box-shadow:0 3px 10px rgba(0,0,0,.16);color:var(--dsw-alias-label-primary-foreground)}
 .sm-logo svg{width:21px;height:21px}
@@ -152,17 +152,20 @@ window.__ModuleLoader__.load({
 .sm-back{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:9px;padding:6px 12px;font-size:12.5px;cursor:pointer;margin-bottom:14px;font-family:inherit;transition:color .15s,background .15s,border-color .15s}
 .sm-back:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}
 .sm-hero{display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:16px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);margin-bottom:14px}
+.sm-hero-compact{padding:12px 14px;gap:8px;margin-bottom:14px}
 .sm-confirm-inline{display:flex;gap:8px;flex:none;flex-wrap:wrap;justify-content:flex-end}
 .sm-hero-desc{font-size:13px;color:var(--dsw-alias-label-secondary);line-height:1.6}
 .sm-meta{display:flex;flex-wrap:wrap;gap:6px}
 .sm-path{font-family:'SF Mono',Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:8px;padding:4px 8px;word-break:break-all;line-height:1.5}
 .sm-code{border-radius:14px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow:hidden;margin-bottom:14px}
+.sm-code-fill{flex:1;min-height:0;display:flex;flex-direction:column;margin-bottom:0}
 .sm-code-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 60%,transparent)}
 .sm-code-dot{width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-brand-primary);opacity:.7;flex:none}
 .sm-code-name{font-family:'SF Mono',Consolas,monospace;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
 .sm-copy{margin-left:auto;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:7px;padding:3px 9px;font-size:11.5px;cursor:pointer;font-family:inherit;transition:color .15s,background .15s}
 .sm-copy:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}
 .sm-pre{margin:0;padding:14px 16px;font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:12.5px;line-height:1.75;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word;overflow-y:auto;max-height:56vh}
+.sm-pre-fill{flex:1;min-height:0;max-height:none}
 .sm-danger{display:flex;align-items:center;justify-content:space-between;gap:12px;border-radius:14px;padding:12px 16px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 25%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 6%,transparent)}
 .sm-danger-text{font-size:12.5px;color:var(--dsw-alias-label-secondary);line-height:1.5}
 .sm-danger-text b{color:var(--dsw-alias-state-error-primary);font-weight:600}
@@ -293,7 +296,7 @@ window.__ModuleLoader__.load({
         }
       };
 
-      return h(SmPage, { toast: props.toast },
+      return h(SmPage, { fill: true, toast: props.toast },
         h(SmPageHead, {
           onBack: props.onBack,
           title: s.name, sub: '技能详情',
@@ -303,19 +306,20 @@ window.__ModuleLoader__.load({
                 h('button', { className: 'sm-btn sm-btn-ghost', onClick: props.onCancelDelete }, '取消'),
                 h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: props.onConfirmDelete }, h(IcTrash), '确认删除'))
             : h('button', { className: 'sm-btn sm-btn-danger', onClick: props.onRequestDelete, title: '删除技能' }, h(IcTrash), '删除技能')),
-        h('div', { className: 'sm-hero' },
+        h('div', { className: 'sm-hero sm-hero-compact' },
           h('div', { className: 'sm-hero-desc' }, s.description || '（无描述）'),
           h('div', { className: 'sm-meta' },
             h('span', { className: 'sm-chip sm-chip-idle' }, writable ? 'DSH 技能目录' : 'Agent 技能目录'),
-            h('span', { className: 'sm-chip sm-chip-idle' }, s.format === 'bundle' ? '目录束' : '单文件')),
-          h('div', { className: 'sm-path' }, s.source)),
-        h('div', { className: 'sm-code' },
+            h('span', { className: 'sm-chip sm-chip-idle' }, s.format === 'bundle' ? '目录束' : '单文件'),
+            h('span', { className: 'sm-path' }, s.source))),
+        h('div', { className: 'sm-code sm-code-fill' },
           h('div', { className: 'sm-code-head' },
             h('span', { className: 'sm-code-dot' }),
             h('span', { className: 'sm-code-name' }, 'SKILL.md'),
+            h('span', { style: { flex: '1' } }),
             h('button', { className: 'sm-copy', onClick: copyBody },
               copied ? h(IcCheck) : h(IcCopy), copied ? '已复制' : '复制')),
-          h('pre', { className: 'sm-pre' }, s.body || '（空）')));
+          h('pre', { className: 'sm-pre sm-pre-fill' }, s.body || '（空）')));
     }
 
     // ── Manual create view ──────────────────────────────────────
