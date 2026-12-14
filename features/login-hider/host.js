@@ -2,15 +2,22 @@
  * Login Hider —— Host 功能点（子路径插件 @local/dsh-oh/login-hider）。
  *
  * 以「开关代理」的方式隐藏侧栏「更多」菜单里的「登录」项：
- *   本组件开启  →  禁用宿主的 ui-settings-account（账号菜单/登录/反馈/账号页）
- *   本组件关闭  →  重新启用 ui-settings-account
+ *   本组件开启  →  禁用宿主的账号插件组（ui-settings-account 及其
+ *                   硬依赖者 ui-account-notifications）
+ *   本组件关闭  →  重新启用它们
  *
  * 为什么是禁整个插件而不是 CSS 隐藏：
  * 该菜单由 @deepseek-ai/dsh-client-ui-settings-account 的 AccountMenu 以
  * portal 渲染，不挂任何插件 slot，宿主也没有提供开关；Slots 服务只有只读
  * 的 entriesOfSlot、没有移除他人注册项的 API。用户确认账号相关功能
  * （登录 / 账号页 / 欠费提醒 / 桌面引导）全部用不到，所以直接通过
- * pluginManager 翻转该插件行的 enabled，干净且可逆。
+ * pluginManager 翻转这些插件行的 enabled，干净且可逆。
+ *
+ * 为什么是「组」：ui-account-notifications 硬 inject 了 settings-account
+ * 提供的 accountUi。只禁 settings-account 会让 notifications 永远卡在
+ * 「waiting for activation」，插件页同步时报「未能完成同步」。所以必须
+ * 连带禁用，且顺序有意义：禁用时先依赖者后提供者，恢复时反过来。
+ * （翻转顺序由 client.js 的 LH_GROUP 负责。）
  *
  * 为什么翻转动作放在 Client 而不是这里：
  * 本组件是在 DSH 的 HMR 事务中被加载的（AsyncLocalStorage 标记），而
@@ -25,13 +32,17 @@
  *   GET /api/login-hider/ping  →  { ok: true }
  *
  * 依赖关系已核对：ui-chat 不依赖它；ui-read-aloud / voice-input 对它的
- * accountSignIn 是可选注入（服务缺失即跳过，不报错）。
+ * accountSignIn 是可选注入（服务缺失即跳过，不报错）；但
+ * ui-account-notifications 硬 inject accountUi，必须连带处理（见上）。
  */
 
 const PING_PATH = '/api/login-hider/ping';
 
-/** 宿主里负责账号菜单 / 登录 / 账号页的插件行 id（dsh-web-app bundle 内）。 */
-export const TARGET_ROW_ID = 'include:ui-settings-account';
+/** 本组件管理的宿主插件行（dsh-web-app bundle 内）。顺序即禁用顺序。 */
+export const TARGET_ROWS = [
+  'include:ui-account-notifications',
+  'include:ui-settings-account',
+];
 
 /** 配置模式（Standard Schema；本组件暂无可配项，接受空对象）。 */
 export const Config = {
@@ -68,7 +79,7 @@ export function apply(ctx) {
               response.end();
               return;
             }
-            response.end(JSON.stringify({ ok: true, target: TARGET_ROW_ID }));
+            response.end(JSON.stringify({ ok: true, targets: TARGET_ROWS }));
           },
         }),
       'dsh-oh/login-hider: ping route',

@@ -1639,26 +1639,35 @@ window.__ModuleLoader__.load({
     }), // ← floatMonitor
 
     // ══════════════════════════════════════════════════════════════
-    // Section 2b: Login Hider（开关代理：禁用宿主 ui-settings-account）
+    // Section 2b: Login Hider（开关代理：禁用宿主账号相关插件组）
     //
-    // 本组件开启时，把宿主的 ui-settings-account（账号菜单 / 登录 / 反馈 /
-    // 账号页 / 欠费提醒）整行禁用；关闭时恢复。翻转动作放在 Client 而不是
-    // Host：Host 组件是在 HMR 事务里被加载的，setPluginEnabled 内部走
-    // hmr.runExclusive 会以「事务不能嵌套」拒绝，且 ALS 上下文被所有异步
-    // 分支继承，重试无效；Client 的 remote 调用从 gateway 根上下文进入，
-    // 不在事务内。
+    // 本组件开启时，禁用宿主的一组账号插件；关闭时恢复。
+    // 翻转动作放在 Client 而不是 Host：Host 组件是在 HMR 事务里被加载的，
+    // setPluginEnabled 内部走 hmr.runExclusive 会以「事务不能嵌套」拒绝，且
+    // ALS 上下文被所有异步分支继承，重试无效；Client 的 remote 调用从
+    // gateway 根上下文进入，不在事务内。
     //
-    // 对账语义：探针路由存在 = 组件开着 → 禁用目标；路由消失 = 组件关了
-    // → 由 register 返回的卸载函数恢复目标。register / unregister 天然对称。
+    // 依赖组（顺序有意义）：
+    //   禁用：先禁依赖者 ui-account-notifications（硬 inject accountUi），再禁
+    //         提供者 ui-settings-account。反过来做会让 notifications 卡在
+    //         「waiting for activation」，插件页同步时报错。
+    //   恢复：先恢复提供者，再恢复依赖者。
+    //
+    // 对账语义：探针路由存在 = 组件开着 → 禁用；路由消失 = 组件关了 → 由
+    // register 返回的卸载函数恢复。只恢复「自己关掉的」，目标本就禁用时
+    // 不动它、也不替别人开。
     // ================================================================
 
     loginHider: defineFeature('loginHider', function () {
     const LH_PING = '/api/login-hider/ping';
-    /** dsh-web-app bundle 里负责账号菜单的插件行。 */
-    const LH_TARGET = 'include:ui-settings-account';
+    /** 禁用顺序（依赖者在前）。恢复时倒序。 */
+    const LH_GROUP = [
+      'include:ui-account-notifications',
+      'include:ui-settings-account',
+    ];
 
     /** Remote 调用统一返回 { ok, value } 或 { ok:false, error }；这里解包并统一抛错。 */
-    async function lhRemote(promise, what) {
+    async function lhRemote(promise) {
       const result = await promise;
       if (result && typeof result === 'object' && 'ok' in result) {
         if (!result.ok) throw new Error(result.error?.message ?? result.error?.diagnostic ?? JSON.stringify(result.error ?? result));
@@ -1667,42 +1676,60 @@ window.__ModuleLoader__.load({
       return result;
     }
 
-    async function lhSetEnabled(ctx, enabled) {
-      const result = await lhRemote(ctx.remote.pluginManager.setPluginEnabled(LH_TARGET, enabled), 'setPluginEnabled');
+    async function lhSetEnabled(ctx, id, enabled) {
+      const result = await lhRemote(ctx.remote.pluginManager.setPluginEnabled(id, enabled));
       if (result?.application === 'failed' || result?.error) {
-        throw new Error(result?.error?.message ?? result?.error?.diagnostic ?? result?.application ?? 'unknown');
+        throw new Error(`${id}: ${result?.error?.message ?? result?.error?.diagnostic ?? result?.application ?? 'unknown'}`);
       }
       return result;
     }
 
+    /** 读当前各行状态：Map<entryId, PluginInfo>。 */
+    async function lhSnapshot(ctx) {
+      const plugins = await lhRemote(ctx.remote.pluginManager.listPlugins());
+      if (!Array.isArray(plugins)) throw new Error(`listPlugins 返回非数组: ${typeof plugins}`);
+      return new Map(plugins.map((p) => [p.entryId, p]));
+    }
+
     function registerLoginHider(ctx) {
       let disposed = false;
-      let weDisabledIt = false;
+      /** 本组件亲手关掉的行（恢复时倒序处理）。 */
+      const weDisabled = [];
       void (async () => {
         try {
-          // 目标本就禁用时不动它：卸载也不替别人开。
-          const plugins = await lhRemote(ctx.remote.pluginManager.listPlugins(), 'listPlugins');
+          const snap = await lhSnapshot(ctx);
           if (disposed) return;
-          if (!Array.isArray(plugins)) throw new Error(`listPlugins 返回非数组: ${typeof plugins}`);
-          const target = plugins.find((p) => p.entryId === LH_TARGET);
-          if (!target) { console.warn('[dsh-oh] login-hider: 未找到目标插件行', LH_TARGET); return; }
-          if (target.enabled !== true) return;
-          await lhSetEnabled(ctx, false);
-          // 若禁用成功的瞬间已被卸载，由卸载函数负责恢复。
-          weDisabledIt = true;
-          if (disposed) await lhSetEnabled(ctx, true).catch(() => {});
+          for (const id of LH_GROUP) {
+            const row = snap.get(id);
+            if (!row) { console.warn('[dsh-oh] login-hider: 未找到目标插件行', id); continue; }
+            if (row.enabled !== true) continue; // 本就禁用：不动，也不替别人开
+            if (row.readOnlyReason) { console.warn(`[dsh-oh] login-hider: ${id} 不可修改（${row.readOnlyReason}），跳过`); continue; }
+            await lhSetEnabled(ctx, id, false);
+            weDisabled.push(id);
+            if (disposed) break; // 卸载函数会接手恢复
+          }
         } catch (error) {
           console.warn('[dsh-oh] login-hider: 禁用失败:', error?.message ?? error);
         }
+        // 若禁用过程中已被卸载，卸载函数可能已经跑过（当时列表为空）；这里补恢复。
+        if (disposed) await lhRestoreAll(ctx, weDisabled);
       })();
       return function () {
         disposed = true;
-        if (!weDisabledIt) return;
-        weDisabledIt = false;
-        void lhSetEnabled(ctx, true).catch((error) => {
-          console.warn('[dsh-oh] login-hider: 恢复失败:', error?.message ?? error);
-        });
+        void lhRestoreAll(ctx, weDisabled);
       };
+    }
+
+    /** 倒序恢复（依赖者在后）。逐行独立，一行失败不拖累其它行。 */
+    async function lhRestoreAll(ctx, weDisabled) {
+      while (weDisabled.length) {
+        const id = weDisabled.pop();
+        try {
+          await lhSetEnabled(ctx, id, true);
+        } catch (error) {
+          console.warn('[dsh-oh] login-hider: 恢复失败:', error?.message ?? error);
+        }
+      }
     }
 
     return {

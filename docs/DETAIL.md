@@ -35,14 +35,16 @@
 
 以**开关代理**的方式隐藏侧栏底部「更多」菜单里的「登录」项：
 
-- **本组件开启** → 禁用宿主的 `ui-settings-account`（账号菜单、登录、意见反馈、设置里的账号页、欠费提醒一并不再加载）
-- **本组件关闭** → 恢复启用 `ui-settings-account`
+- **本组件开启** → 禁用宿主的账号插件组：`ui-settings-account`（账号菜单、登录、意见反馈、设置里的账号页、欠费提醒）及其硬依赖者 `ui-account-notifications`
+- **本组件关闭** → 重新启用它们
 
-这里的「登录」指 DeepSeek 模型账号凭据登录，与 Web 会话登录无关。该菜单由宿主 `settings-account` 以 portal 渲染、不挂任何插件 slot，宿主也未提供单项开关，因此直接通过 `pluginManager` 翻转整个插件行，干净且完全可逆。
+这里的「登录」指 DeepSeek 模型账号凭据登录，与 Web 会话登录无关。该菜单由宿主 `settings-account` 以 portal 渲染、不挂任何插件 slot，宿主也未提供单项开关，因此直接通过 `pluginManager` 翻转这些插件行，干净且完全可逆。
 
+- **为什么是一组而不是一个**：`ui-account-notifications` 硬 inject 了 `settings-account` 提供的 `accountUi`。只禁后者会让前者永远卡在「waiting for activation」，插件页同步时报「未能完成同步」
+- **顺序有意义**：禁用时先依赖者后提供者；恢复时反过来
 - 翻转动作由 Client 半体在对账时执行（Host 组件在 HMR 事务内加载，无法在其中调用 `setPluginEnabled`——事务不可嵌套且上下文会被所有异步分支继承）；Host 侧只提供探针路由 `/api/login-hider/ping` 表示「组件开着」
 - 只记录「原本是开着的」才在卸载时恢复；目标本就禁用时不动它、也不替别人开
-- 依赖关系已核对：聊天主界面不依赖它；朗读 / 语音输入对它的 `accountSignIn` 是可选注入，缺失即跳过、不报错
+- 其它依赖已核对：聊天主界面不依赖它；朗读 / 语音输入对它的 `accountSignIn` 是可选注入，缺失即跳过、不报错
 
 ## 开关方式
 
