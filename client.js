@@ -1173,13 +1173,15 @@ window.__ModuleLoader__.load({
         mobile ? 'fm-panel-sheet' : '',
         `fm-panel-${phase}`,
       ].filter(Boolean).join(' ');
-      return h('div', {
+      const panel = h('div', {
         className: panelCls,
       },
         h('div', { className: 'fm-panel-head', ...(mobile ? {} : drag) },
           h('span', { className: 'fm-panel-title' }, t('title')),
           stale ? h('span', { className: 'fm-stale' }, t('stale')) : null,
-          h('button', {
+          // Desktop keeps an explicit × ; the mobile sheet closes by tapping
+          // the backdrop instead, so no button is rendered there.
+          mobile ? null : h('button', {
             type: 'button',
             className: 'fm-collapse',
             'aria-label': t('collapse'),
@@ -1214,6 +1216,18 @@ window.__ModuleLoader__.load({
             ),
           )
           : h('div', { className: 'fm-empty' }, t('noData')),
+      );
+
+      // Mobile: a full-screen transparent backdrop closes the sheet on tap.
+      // It carries the same phase class so it fades with the sheet.
+      if (!mobile) return panel;
+      return h('div', { className: `fm-sheet-wrap fm-sheet-${phase}` },
+        h('div', {
+          className: 'fm-sheet-backdrop',
+          'aria-hidden': true,
+          onClick: onCollapse,
+        }),
+        panel,
       );
     }
 
@@ -1573,7 +1587,12 @@ window.__ModuleLoader__.load({
 .fm-row-inline{flex-direction:row;align-items:baseline;justify-content:space-between}
 .fm-row-host{white-space:normal;word-break:break-word;text-align:right}
 .fm-empty{font-size:12px;color:var(--dsw-alias-label-tertiary);padding:12px 0;text-align:center}
-.fm-panel-sheet{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px)}
+.fm-panel-sheet{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px);z-index:31}
+/* Mobile sheet backdrop: full-screen, transparent, closes on tap. Sits under
+   the sheet (z-index 29 vs the root's 30) and fades with the sheet's phase. */
+.fm-sheet-backdrop{position:fixed;inset:0;z-index:29;pointer-events:auto;background:transparent;transition:opacity .18s ease}
+.fm-sheet-entering .fm-sheet-backdrop,.fm-sheet-leaving .fm-sheet-backdrop{opacity:0}
+.fm-sheet-entered .fm-sheet-backdrop{opacity:1}
 .fm-panel-sheet .fm-panel-head{cursor:default}
 @media (prefers-reduced-transparency:reduce){.fm-capsule,.fm-panel{background:var(--dsw-alias-bg-base);backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media (pointer:coarse){.fm-capsule{position:relative}.fm-capsule::before{content:'';position:absolute;inset:-6px}}
