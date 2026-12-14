@@ -854,14 +854,13 @@ window.__ModuleLoader__.load({
     // on screen.
     const FM_PANEL_W = 300;
     const FM_PANEL_H = 460;
-    /** Collapsed capsule (free-floating). */
-    const FM_CAPSULE_W = 132;
-    const FM_CAPSULE_H = 40;
-    /** Docked shapes. Top/bottom edges get a flat strip (readings in a
-     *  row); left/right edges get a slim vertical strip (readings stacked).
-     *  Both keep the font size and show both readings. */
-    const FM_DOCK_H_STRIP = { w: 150, h: 30 }; // top / bottom
-    const FM_DOCK_V_STRIP = { w: 58, h: 124 }; // left / right
+    /** Collapsed capsule (free-floating): two 28px gauges side by side. */
+    const FM_CAPSULE_W = 68;
+    const FM_CAPSULE_H = 36;
+    /** Docked shapes. Top/bottom edges get a flat strip (gauges in a row);
+     *  left/right edges get a slim strip (gauges stacked). */
+    const FM_DOCK_H_STRIP = { w: 68, h: 34 }; // top / bottom
+    const FM_DOCK_V_STRIP = { w: 36, h: 68 }; // left / right
     /** Snap zone: dropping the capsule within this distance of an edge
      *  docks it to that edge (nearest edge wins at corners). */
     const FM_DOCK_DIST = 24;
@@ -1076,29 +1075,59 @@ window.__ModuleLoader__.load({
       }));
     }
 
-    /** Collapsed pill: CPU / memory mini stats, draggable, tap to expand. */
+    /** Chip icon (CPU) and memory-stick icon, drawn inside the gauge rings. */
+    const FmIcCpu = () => h('svg', { viewBox: '0 0 24 24', width: '11', height: '11', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true },
+      h('rect', { x: '6', y: '6', width: '12', height: '12', rx: '2' }),
+      h('path', { d: 'M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3' }),
+    );
+    const FmIcMem = () => h('svg', { viewBox: '0 0 24 24', width: '11', height: '11', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true },
+      h('rect', { x: '2', y: '7', width: '20', height: '10', rx: '2' }),
+      h('path', { d: 'M6 17v3M10 17v3M14 17v3M18 17v3M6 10v4M10 10v4M14 10v4M18 10v4' }),
+    );
+
     /**
-     * Collapsed capsule. Shapes share one data set and the same font size:
-     *   free           — compact pill, readings side by side, no text labels.
-     *   docked top/bot — flat strip, readings in a row, edge-side corners square.
-     *   docked left/rt — slim vertical strip, readings stacked with vertical
-     *                    bars, edge-side corners square.
+     * One ring gauge: an icon in the centre identifies the metric, the arc
+     * shows usage. No digits — the exact number lives in the tooltip and in
+     * the expanded panel. The arc animates smoothly as samples arrive.
+     */
+    function FmGauge({ kind, pct, label }) {
+      const R = 11;
+      const C = 2 * Math.PI * R;
+      const v = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+      const unknown = !Number.isFinite(pct);
+      return h('span', {
+        className: `fm-gauge fm-gauge-${kind}`,
+        title: Number.isFinite(pct) ? `${label} ${Math.round(pct)}%` : `${label} —`,
+        'aria-label': `${label} ${Number.isFinite(pct) ? Math.round(pct) + '%' : '未知'}`,
+        role: 'img',
+      },
+        h('svg', { viewBox: '0 0 28 28', width: '28', height: '28', 'aria-hidden': true },
+          // Track
+          h('circle', { cx: '14', cy: '14', r: String(R), fill: 'none', stroke: 'currentColor', 'stroke-width': '3', opacity: '0.18' }),
+          // Arc: dasharray = circumference, dashoffset shrinks with usage.
+          h('circle', {
+            cx: '14', cy: '14', r: String(R), fill: 'none',
+            stroke: fmBarColor(v), 'stroke-width': '3', 'stroke-linecap': 'round',
+            'stroke-dasharray': String(C),
+            'stroke-dashoffset': String(unknown ? C : C * (1 - v / 100)),
+            transform: 'rotate(-90 14 14)',
+            className: 'fm-gauge-arc',
+          })),
+        kind === 'cpu' ? h(FmIcCpu) : h(FmIcMem),
+      );
+    }
+
+    /**
+     * Collapsed capsule: two ring gauges side by side (CPU, memory), no
+     * digits. Docked shapes only change arrangement and which corners are
+     * square; the gauges themselves are identical.
+     *   free           — pill, gauges in a row
+     *   docked top/bot — flat strip, gauges in a row
+     *   docked left/rt — slim strip, gauges stacked
      */
     function FmCapsule({ sample, t, aria, onActivate, drag, dock }) {
       const cpu = sample?.cpu;
       const mem = sample?.mem?.percent;
-      const vertical = dock === 'left' || dock === 'right';
-      const pct = (v) => Math.max(0, Math.min(100, v ?? 0));
-      const reading = (key, label, v) => h('div', { className: `fm-c-stat fm-c-stat-${key}`, title: label },
-        h('span', { className: 'fm-c-value' }, Number.isFinite(v) ? `${Math.round(v)}%` : '—'),
-        h('span', { className: 'fm-c-bar', 'aria-hidden': true },
-          h('span', {
-            className: 'fm-c-bar-fill',
-            style: vertical
-              ? { height: `${pct(v)}%`, background: fmBarColor(v ?? 0) }
-              : { width: `${pct(v)}%`, background: fmBarColor(v ?? 0) },
-          })),
-      );
       const cls = ['fm-capsule'];
       if (dock) cls.push('fm-capsule-docked', `fm-dock-${dock}`);
       else cls.push('fm-capsule-free');
@@ -1115,9 +1144,8 @@ window.__ModuleLoader__.load({
           }
         },
       },
-        reading('cpu', t('cpu'), cpu),
-        h('span', { className: 'fm-c-sep', 'aria-hidden': true }),
-        reading('mem', t('memory'), mem),
+        h(FmGauge, { kind: 'cpu', pct: cpu, label: t('cpu') }),
+        h(FmGauge, { kind: 'mem', pct: mem, label: t('memory') }),
       );
     }
 
@@ -1456,35 +1484,21 @@ window.__ModuleLoader__.load({
     const FM_CSS = `
 .fm-root{position:fixed;z-index:30;width:max-content;height:auto;pointer-events:none;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
 /* ── Capsule: shared shell ─────────────────────────────────────── */
-.fm-capsule{pointer-events:auto;display:flex;box-sizing:border-box;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 66%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-panel);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));transition:box-shadow .15s,border-radius .2s,padding .2s}
+.fm-capsule{pointer-events:auto;display:flex;align-items:center;justify-content:center;box-sizing:border-box;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 66%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-panel);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));transition:box-shadow .15s}
 .fm-capsule:hover{box-shadow:var(--dsw-elevation-prominent)}
-/* Free-floating: compact pill. Font sizes unchanged from before; the
-   savings come from dropping the text labels and tightening padding. */
-.fm-capsule-free{align-items:center;gap:9px;width:max-content;height:40px;padding:0 12px;border-radius:999px}
-.fm-c-stat{display:flex;flex-direction:column;gap:3px;min-width:0}
-.fm-c-value{font-size:13px;font-weight:600;line-height:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.fm-c-bar{display:block;height:2px;border-radius:2px;background:color-mix(in srgb, var(--dsw-alias-bg-layer-2) 70%, transparent);overflow:hidden}
-.fm-c-bar-fill{display:block;border-radius:2px;transition:width .5s ease,height .5s ease}
-/* Which reading is which, without text: a tinted dot before the number. */
-.fm-c-stat-cpu .fm-c-value::before,.fm-c-stat-mem .fm-c-value::before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:4px;vertical-align:middle;background:var(--dsw-alias-brand-primary);opacity:.85}
-.fm-c-stat-mem .fm-c-value::before{background:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));opacity:1}
-.fm-c-sep{width:1px;height:18px;background:var(--dsw-alias-border-l2);flex:none}
-/* Docked: shape follows the edge. Top/bottom → flat strip (readings in a
-   row); left/right → slim vertical strip (readings stacked, vertical bars).
-   The edge-side corners go square so it reads as attached. Font unchanged. */
-.fm-capsule-docked{align-items:center;gap:10px;padding:0 10px;border-radius:10px}
-.fm-capsule-docked .fm-c-stat{flex:1;gap:2px}
-.fm-capsule-docked .fm-c-value{font-size:13px;line-height:14px}
-.fm-capsule-docked .fm-c-sep{height:14px}
-.fm-dock-top,.fm-dock-bottom{width:150px;height:30px}
+.fm-capsule-free{gap:4px;width:68px;height:36px;padding:0 4px;border-radius:999px}
+/* Ring gauge: icon centred in an SVG ring; the arc is the usage. */
+.fm-gauge{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;color:var(--dsw-alias-label-secondary);flex:none}
+.fm-gauge svg{display:block}
+.fm-gauge svg+svg{position:absolute;inset:0;margin:auto}
+.fm-gauge-arc{transition:stroke-dashoffset .6s ease,stroke .4s ease}
+.fm-capsule:hover .fm-gauge{color:var(--dsw-alias-label-primary)}
+/* Docked: shape follows the edge; only arrangement and square corners differ. */
+.fm-capsule-docked{gap:4px;padding:0 4px;border-radius:10px}
+.fm-dock-top,.fm-dock-bottom{width:68px;height:34px}
 .fm-dock-top{border-top-left-radius:0;border-top-right-radius:0;border-top-color:transparent}
 .fm-dock-bottom{border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom-color:transparent}
-.fm-dock-left,.fm-dock-right{flex-direction:column;justify-content:center;gap:10px;width:58px;height:124px;padding:10px 8px}
-.fm-dock-left .fm-c-stat,.fm-dock-right .fm-c-stat{flex-direction:row;align-items:center;gap:4px;width:100%}
-.fm-dock-left .fm-c-value,.fm-dock-right .fm-c-value{flex:1}
-.fm-dock-left .fm-c-bar,.fm-dock-right .fm-c-bar{width:3px;height:26px;flex:none;display:flex;flex-direction:column;justify-content:flex-end}
-.fm-dock-left .fm-c-bar-fill,.fm-dock-right .fm-c-bar-fill{width:100%;transition:height .5s ease}
-.fm-dock-left .fm-c-sep,.fm-dock-right .fm-c-sep{width:24px;height:1px}
+.fm-dock-left,.fm-dock-right{flex-direction:column;gap:2px;width:36px;height:68px;padding:4px 0}
 .fm-dock-left{border-top-left-radius:0;border-bottom-left-radius:0;border-left-color:transparent}
 .fm-dock-right{border-top-right-radius:0;border-bottom-right-radius:0;border-right-color:transparent}
 .fm-panel{pointer-events:auto;box-sizing:border-box;width:300px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:10px 12px 12px;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 78%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px))}
@@ -1510,7 +1524,7 @@ window.__ModuleLoader__.load({
 .fm-panel-sheet .fm-grabber{display:block;width:36px;height:4px;border-radius:2px;background:var(--dsw-alias-border-l3);margin:2px auto 8px}
 .fm-panel-sheet .fm-panel-head{cursor:default}
 @media (prefers-reduced-transparency:reduce){.fm-capsule,.fm-panel{background:var(--dsw-alias-bg-base);backdrop-filter:none;-webkit-backdrop-filter:none}}
-@media (pointer:coarse){.fm-capsule-free{min-height:44px}}
+@media (pointer:coarse){.fm-capsule{position:relative}.fm-capsule::before{content:'';position:absolute;inset:-6px}}
 `;
 
     // ── float-monitor：注册 + 探测 ───────────────────────────────
