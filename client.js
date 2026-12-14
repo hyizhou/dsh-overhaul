@@ -1150,7 +1150,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Expanded detail panel (desktop floating card / mobile bottom sheet). */
-    function FmPanel({ sample, history, t, mobile, stale, onCollapse, drag }) {
+    function FmPanel({ sample, history, t, mobile, stale, entered, onCollapse, drag }) {
       const s = sample;
       const row = (label, value, pct) => h('div', { className: 'fm-row' },
         h('div', { className: 'fm-row-head' },
@@ -1165,8 +1165,13 @@ window.__ModuleLoader__.load({
               style: { width: `${Math.max(0, Math.min(100, pct))}%`, background: fmBarColor(pct) },
             })),
       );
+      const panelCls = [
+        'fm-panel',
+        mobile ? 'fm-panel-sheet' : '',
+        entered ? 'fm-panel-entered' : 'fm-panel-entering',
+      ].filter(Boolean).join(' ');
       return h('div', {
-        className: mobile ? 'fm-panel fm-panel-sheet' : 'fm-panel',
+        className: panelCls,
       },
         h('div', { className: 'fm-grabber', 'aria-hidden': true }),
         h('div', { className: 'fm-panel-head', ...(mobile ? {} : drag) },
@@ -1215,6 +1220,12 @@ window.__ModuleLoader__.load({
       const [sample, setSample] = useState(null);
       const [history, setHistory] = useState([]);
       const [expanded, setExpanded] = useState(false);
+      // True once the user has dragged the expanded panel's head; the panel
+      // then follows `pos` instead of the top-centred default. Reset on open.
+      const [panelMoved, setPanelMoved] = useState(false);
+      // Drives the open/close transition: flipped to false on the frame
+      // after mount so CSS can animate from the "enter" state.
+      const [entered, setEntered] = useState(false);
       const [stale, setStale] = useState(false);
       // Restored position, or the default: docked flush at the bottom-right
       // corner (as if the user had dropped it there). Resolved lazily so the
@@ -1361,6 +1372,7 @@ window.__ModuleLoader__.load({
           id: e.pointerId,
           moved: false,
           isCapsule,
+          isPanelHead,
           startX: e.clientX,
           startY: e.clientY,
           offX,
@@ -1383,6 +1395,8 @@ window.__ModuleLoader__.load({
           // Picking up a docked capsule undocks it right away so it visibly
           // "peels off" the edge under the pointer.
           if (node.isCapsule) setPos((p) => (p?.dock ? { ...p, dock: null } : p));
+          // Dragging the panel's head takes it over from the top-centred default.
+          if (node.isPanelHead) setPanelMoved(true);
         }
         // Bounds have no artificial margin, so every edge is reachable
         // while dragging; docking itself is decided on drop.
@@ -1417,6 +1431,15 @@ window.__ModuleLoader__.load({
 
       const toggle = useCallback(() => setExpanded((v) => !v), []);
 
+      // Opening: reset the panel to the top-centred default and run the
+      // enter transition (render in the "enter" state, then flip next frame).
+      useEffect(() => {
+        if (!expanded) { setEntered(false); return; }
+        setPanelMoved(false);
+        const raf = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)));
+        return () => cancelAnimationFrame(raf);
+      }, [expanded]);
+
       // Pointer handlers shared by the capsule and the expanded panel's head.
       const handlers = useMemo(
         () => ({
@@ -1428,10 +1451,10 @@ window.__ModuleLoader__.load({
         [beginDrag, moveDrag, endDrag],
       );
 
-      // Display position: the capsule renders at its stored position (so it
-      // can sit at the screen edges); the expanded panel renders at a
-      // position clamped to the PANEL box, so the whole panel stays on
-      // screen even when the capsule's stored position is near an edge.
+      // Display position. Collapsed: the capsule sits at its stored point
+      // (docked shapes hug their edge). Expanded (desktop): the panel opens
+      // centred at the top of the window, just below the host title-bar
+      // clearance; dragging its head then moves it freely (clamped).
       const vw = document.documentElement.clientWidth ?? window.innerWidth;
       const vh = document.documentElement.clientHeight ?? window.innerHeight;
       let style;
@@ -1443,12 +1466,17 @@ window.__ModuleLoader__.load({
           ? { right: '16px', bottom: '16px' }
           : { left: '16px', top: '16px' };
       } else if (!expanded) {
-        // Collapsed: honour the dock flag. A docked capsule hugs its edge
-        // (already resolved in pos.x); a free one sits at its stored point.
         style = { left: `${pos.x}px`, top: `${pos.y}px` };
       } else {
-        const d = fmClampBox(pos.x, pos.y, FM_PANEL_W, FM_PANEL_H);
-        style = { left: `${d.x}px`, top: `${d.y}px` };
+        style = panelMoved
+          ? (() => { const d = fmClampBox(pos.x, pos.y, FM_PANEL_W, FM_PANEL_H); return { left: `${d.x}px`, top: `${d.y}px` }; })()
+          : (() => {
+              const b = fmBounds();
+              const x = Math.round((b.right - FM_PANEL_W) / 2);
+              const y = b.top + 12;
+              const d = fmClampBox(x, y, FM_PANEL_W, FM_PANEL_H);
+              return { left: `${d.x}px`, top: `${d.y}px` };
+            })();
       }
 
       const rootClass = ['fm-root', expanded ? 'fm-root-expanded' : '', narrow ? 'fm-root-narrow' : '']
@@ -1467,6 +1495,7 @@ window.__ModuleLoader__.load({
             t,
             mobile: narrow,
             stale,
+            entered,
             onCollapse: () => setExpanded(false),
             drag: handlers,
           })
@@ -1501,7 +1530,13 @@ window.__ModuleLoader__.load({
 .fm-dock-left,.fm-dock-right{flex-direction:column;gap:2px;width:36px;height:68px;padding:4px 0}
 .fm-dock-left{border-top-left-radius:0;border-bottom-left-radius:0;border-left-color:transparent}
 .fm-dock-right{border-top-right-radius:0;border-bottom-right-radius:0;border-right-color:transparent}
-.fm-panel{pointer-events:auto;box-sizing:border-box;width:300px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:10px 12px 12px;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 78%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px))}
+.fm-panel{pointer-events:auto;box-sizing:border-box;width:300px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:10px 12px 12px;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 78%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));transform-origin:top center;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}
+/* Open transition: desktop drops down from slightly above; the mobile sheet
+   slides up from below. The entered class is flipped a frame after mount. */
+.fm-panel-entering{transform:translateY(-8px) scale(.94);opacity:0}
+.fm-panel-entered{transform:none;opacity:1}
+.fm-panel-sheet.fm-panel-entering{transform:translateY(24px)}
+@media (prefers-reduced-motion:reduce){.fm-panel{transition:none}.fm-panel-entering{transform:none;opacity:1}}
 .fm-panel *{user-select:text;-webkit-user-select:text}
 .fm-grabber{display:none}
 .fm-panel-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
