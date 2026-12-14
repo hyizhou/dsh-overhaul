@@ -854,8 +854,18 @@ window.__ModuleLoader__.load({
     // on screen.
     const FM_PANEL_W = 300;
     const FM_PANEL_H = 460;
-    const FM_CAPSULE_W = 200;
-    const FM_CAPSULE_H = 48;
+    /** Collapsed capsule (free-floating). */
+    const FM_CAPSULE_W = 132;
+    const FM_CAPSULE_H = 40;
+    /** Edge-docked capsule: a slim vertical strip that hugs a screen edge
+     *  while keeping both readings fully visible. */
+    const FM_DOCK_W = 58;
+    const FM_DOCK_H = 124;
+    /** Release distance: dragging further than this from the edge undocks. */
+    const FM_UNDOCK_DIST = 28;
+    /** Snap zone: dropping the capsule within this distance docks it. */
+    const FM_DOCK_DIST = 24;
+    const FM_EDGE_GAP = 0;
 
     const fmZh = {
       title: '资源监控',
@@ -912,11 +922,16 @@ window.__ModuleLoader__.load({
       return `${kbps.toFixed(0)} KB/s`;
     }
 
+    /** Restored position: { x, y, dock: null | 'left' | 'right' }. */
     function fmLoadPos() {
       try {
         const raw = JSON.parse(localStorage.getItem(FM_POS_KEY) ?? 'null');
         if (raw && Number.isFinite(raw.x) && Number.isFinite(raw.y)) {
-          return { x: raw.x, y: raw.y };
+          return {
+            x: raw.x,
+            y: raw.y,
+            dock: raw.dock === 'left' || raw.dock === 'right' ? raw.dock : null,
+          };
         }
       } catch {}
       return null;
@@ -928,14 +943,57 @@ window.__ModuleLoader__.load({
       } catch {}
     }
 
+    /** Viewport size, excluding scrollbars. */
+    function fmViewport() {
+      return {
+        vw: document.documentElement.clientWidth ?? window.innerWidth,
+        vh: document.documentElement.clientHeight ?? window.innerHeight,
+      };
+    }
+
+    /** Box size of the capsule in its current mode (docked or free). */
+    function fmCapsuleSize(docked) {
+      return docked ? { w: FM_DOCK_W, h: FM_DOCK_H } : { w: FM_CAPSULE_W, h: FM_CAPSULE_H };
+    }
+
     /** Clamp a (x, y) origin so a box of w×h stays fully on screen. */
     function fmClampBox(x, y, w, h) {
-      const vw = document.documentElement.clientWidth ?? window.innerWidth;
-      const vh = document.documentElement.clientHeight ?? window.innerHeight;
+      const { vw, vh } = fmViewport();
       return {
         x: Math.max(8, Math.min(x, Math.max(8, vw - w - 8))),
         y: Math.max(8, Math.min(y, Math.max(8, vh - h - 8))),
       };
+    }
+
+    /** Same clamp but allowing the box to touch the given screen edge. */
+    function fmClampBoxEdge(x, y, w, h, edge) {
+      const { vw, vh } = fmViewport();
+      const minX = edge === 'left' ? FM_EDGE_GAP : 8;
+      const maxX = edge === 'right' ? vw - w - FM_EDGE_GAP : vw - w - 8;
+      return {
+        x: Math.max(minX, Math.min(x, Math.max(minX, maxX))),
+        y: Math.max(8, Math.min(y, Math.max(8, vh - h - 8))),
+      };
+    }
+
+    /**
+     * Resolve a free-floating drop into a docked state. If the capsule's
+     * left/right side lands within FM_DOCK_DIST of a screen edge, snap it to
+     * that edge; otherwise keep it where it was dropped.
+     */
+    function fmResolveDrop(x, y) {
+      const { vw } = fmViewport();
+      const size = fmCapsuleSize(false);
+      const leftGap = x;
+      const rightGap = vw - (x + size.w);
+      if (leftGap <= FM_DOCK_DIST && leftGap <= rightGap) {
+        return { x: FM_EDGE_GAP, y, dock: 'left' };
+      }
+      if (rightGap <= FM_DOCK_DIST) {
+        return { x: vw - FM_DOCK_W - FM_EDGE_GAP, y, dock: 'right' };
+      }
+      const c = fmClampBox(x, y, size.w, size.h);
+      return { x: c.x, y: c.y, dock: null };
     }
 
     /** Usage bar colour: calm accent, amber past 70%, error past 90%. */
@@ -973,11 +1031,34 @@ window.__ModuleLoader__.load({
     }
 
     /** Collapsed pill: CPU / memory mini stats, draggable, tap to expand. */
-    function FmCapsule({ sample, t, aria, onActivate, drag }) {
+    /**
+     * Collapsed capsule. Two shapes share one data set:
+     *   free   — compact pill: two readings side by side, no text labels
+     *            (colour + order distinguish CPU / memory), font size kept.
+     *   docked — slim vertical strip hugging a screen edge: readings stacked,
+     *            each with a vertical bar alongside, so everything stays
+     *            readable while the capsule takes minimal horizontal room.
+     */
+    function FmCapsule({ sample, t, aria, onActivate, drag, dock }) {
       const cpu = sample?.cpu;
       const mem = sample?.mem?.percent;
+      const reading = (key, label, pct) => h('div', { className: `fm-c-stat fm-c-stat-${key}`, title: label },
+        h('span', { className: 'fm-c-value' }, Number.isFinite(pct) ? `${Math.round(pct)}%` : '—'),
+        h('span', {
+          className: 'fm-c-bar',
+          'aria-hidden': true,
+        },
+          h('span', {
+            className: 'fm-c-bar-fill',
+            style: {
+              width: dock ? '100%' : `${Math.max(0, Math.min(100, pct ?? 0))}%`,
+              height: dock ? `${Math.max(0, Math.min(100, pct ?? 0))}%` : '100%',
+              background: fmBarColor(pct ?? 0),
+            },
+          })),
+      );
       return h('div', {
-        className: 'fm-capsule',
+        className: ['fm-capsule', dock ? `fm-capsule-docked fm-dock-${dock}` : 'fm-capsule-free'].join(' '),
         role: 'button',
         tabIndex: 0,
         'aria-label': aria,
@@ -989,25 +1070,9 @@ window.__ModuleLoader__.load({
           }
         },
       },
-        h('div', { className: 'fm-capsule-stat' },
-          h('span', { className: 'fm-capsule-label' }, t('cpu')),
-          h('span', { className: 'fm-capsule-value' }, Number.isFinite(cpu) ? `${Math.round(cpu)}%` : '—'),
-          h('span', { className: 'fm-capsule-bar' },
-            h('span', {
-              className: 'fm-capsule-bar-fill',
-              style: { width: `${Math.max(0, Math.min(100, cpu ?? 0))}%`, background: fmBarColor(cpu ?? 0) },
-            })),
-        ),
-        h('span', { className: 'fm-capsule-sep' }),
-        h('div', { className: 'fm-capsule-stat' },
-          h('span', { className: 'fm-capsule-label' }, t('memory')),
-          h('span', { className: 'fm-capsule-value' }, Number.isFinite(mem) ? `${Math.round(mem)}%` : '—'),
-          h('span', { className: 'fm-capsule-bar' },
-            h('span', {
-              className: 'fm-capsule-bar-fill',
-              style: { width: `${Math.max(0, Math.min(100, mem ?? 0))}%`, background: fmBarColor(mem ?? 0) },
-            })),
-        ),
+        reading('cpu', t('cpu'), cpu),
+        h('span', { className: 'fm-c-sep', 'aria-hidden': true }),
+        reading('mem', t('memory'), mem),
       );
     }
 
@@ -1094,9 +1159,20 @@ window.__ModuleLoader__.load({
             if (!p) return p;
             // Keep the capsule (which renders at the stored position when
             // collapsed) inside the viewport; the expanded panel clamps
-            // its own display position separately.
-            const next = fmClampBox(p.x, p.y, FM_CAPSULE_W, FM_CAPSULE_H);
-            return next.x === p.x && next.y === p.y ? p : next;
+            // its own display position separately. A docked capsule re-hugs
+            // its edge at the new viewport width.
+            const next = p.dock
+              ? (() => {
+                  const { vw } = fmViewport();
+                  const x = p.dock === 'left' ? FM_EDGE_GAP : vw - FM_DOCK_W - FM_EDGE_GAP;
+                  const c = fmClampBoxEdge(x, p.y, FM_DOCK_W, FM_DOCK_H, p.dock);
+                  return { x: c.x, y: c.y, dock: p.dock };
+                })()
+              : (() => {
+                  const c = fmClampBox(p.x, p.y, FM_CAPSULE_W, FM_CAPSULE_H);
+                  return { x: c.x, y: c.y, dock: null };
+                })();
+            return next.x === p.x && next.y === p.y && next.dock === p.dock ? p : next;
           });
         };
         window.addEventListener('resize', onResize);
@@ -1148,8 +1224,12 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         setPos((p) => {
           if (!p) return p;
-          const next = fmClampBox(p.x, p.y, FM_CAPSULE_W, FM_CAPSULE_H);
-          return next.x === p.x && next.y === p.y ? p : next;
+          const size = fmCapsuleSize(p.dock);
+          const c = p.dock
+            ? fmClampBoxEdge(p.x, p.y, size.w, size.h, p.dock)
+            : fmClampBox(p.x, p.y, size.w, size.h);
+          const next = { x: c.x, y: c.y, dock: p.dock ?? null };
+          return next.x === p.x && next.y === p.y && next.dock === p.dock ? p : next;
         });
       }, []);
 
@@ -1165,6 +1245,12 @@ window.__ModuleLoader__.load({
       // Pointer-drag: capture, move the fixed box under the pointer,
       // clamp to the viewport using the DRAGGED element's own size, so the
       // capsule can reach the screen edges. A still pointer is a tap.
+      //
+      // Edge docking: while dragging, the capsule is treated as its FREE
+      // size so the pointer maths is stable; the drop is then resolved by
+      // fmResolveDrop (snap to an edge within range, else stay free). A
+      // docked capsule that is dragged more than FM_UNDOCK_DIST away from
+      // its edge becomes free again.
       const beginDrag = useCallback((e) => {
         if (e.button !== undefined && e.button !== 0) return;
         // Never start a drag on a control: keep its click intact.
@@ -1173,15 +1259,33 @@ window.__ModuleLoader__.load({
         // Dragging the expanded panel's head must clamp to the whole PANEL
         // box, not the head bar's own size, or the panel would slide off.
         const isPanelHead = e.currentTarget.classList?.contains('fm-panel-head');
+        const isCapsule = e.currentTarget.classList?.contains('fm-capsule');
+        // Pointer offset inside the box the user actually sees; when a docked
+        // capsule is picked up it immediately renders at free size, so map
+        // the grab point proportionally into the free box.
+        let offX = e.clientX - rect.left;
+        let offY = e.clientY - rect.top;
+        let w = isPanelHead ? FM_PANEL_W : rect.width;
+        let h = isPanelHead ? FM_PANEL_H : rect.height;
+        if (isCapsule) {
+          const wasDocked = e.currentTarget.classList?.contains('fm-capsule-docked');
+          if (wasDocked) {
+            offX = Math.min(FM_CAPSULE_W - 12, Math.max(12, (offX / Math.max(1, rect.width)) * FM_CAPSULE_W));
+            offY = Math.min(FM_CAPSULE_H - 12, Math.max(12, (offY / Math.max(1, rect.height)) * FM_CAPSULE_H));
+          }
+          w = FM_CAPSULE_W;
+          h = FM_CAPSULE_H;
+        }
         drag.current = {
           id: e.pointerId,
           moved: false,
+          isCapsule,
           startX: e.clientX,
           startY: e.clientY,
-          offX: e.clientX - rect.left,
-          offY: e.clientY - rect.top,
-          w: isPanelHead ? FM_PANEL_W : rect.width,
-          h: isPanelHead ? FM_PANEL_H : rect.height,
+          offX,
+          offY,
+          w,
+          h,
         };
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -1195,9 +1299,14 @@ window.__ModuleLoader__.load({
           // Ignore jitter inside the tap slop: a still pointer is a tap.
           if (Math.hypot(e.clientX - node.startX, e.clientY - node.startY) < 4) return;
           node.moved = true;
+          // Picking up a docked capsule undocks it right away so it visibly
+          // "peels off" the edge under the pointer.
+          if (node.isCapsule) setPos((p) => (p?.dock ? { ...p, dock: null } : p));
         }
-        const next = fmClampBox(e.clientX - node.offX, e.clientY - node.offY, node.w, node.h);
-        setPos(next);
+        const next = fmClampBoxEdge(e.clientX - node.offX, e.clientY - node.offY, node.w, node.h, null);
+        // Once a drag has started the capsule is free (docking is decided
+        // on drop), so write dock: null unconditionally here.
+        setPos({ x: next.x, y: next.y, dock: null });
       }, []);
 
       const endDrag = useCallback((e) => {
@@ -1209,8 +1318,12 @@ window.__ModuleLoader__.load({
         } catch {}
         if (node.moved) {
           setPos((p) => {
-            if (p) fmSavePos(p);
-            return p;
+            if (!p) return p;
+            const next = node.isCapsule
+              ? fmResolveDrop(p.x, p.y)
+              : { x: p.x, y: p.y, dock: p.dock ?? null };
+            fmSavePos(next);
+            return next;
           });
         } else {
           // A still pointer is a tap: expand (no-op when already expanded,
@@ -1252,6 +1365,8 @@ window.__ModuleLoader__.load({
           style = { right: '16px', bottom: '16px' };
         }
       } else if (!expanded) {
+        // Collapsed: honour the dock flag. A docked capsule hugs its edge
+        // (already resolved in pos.x); a free one sits at its stored point.
         style = { left: `${pos.x}px`, top: `${pos.y}px` };
       } else {
         const d = fmClampBox(pos.x, pos.y, FM_PANEL_W, FM_PANEL_H);
@@ -1283,21 +1398,37 @@ window.__ModuleLoader__.load({
             aria: t('expand'),
             onActivate: toggle,
             drag: handlers,
+            dock: !narrow ? (pos?.dock ?? null) : null,
           }),
       );
     }
 
     const FM_CSS = `
 .fm-root{position:fixed;z-index:30;width:max-content;height:auto;pointer-events:none;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
-.fm-capsule{pointer-events:auto;display:flex;align-items:center;gap:10px;box-sizing:border-box;width:max-content;min-height:44px;padding:7px 14px;border-radius:999px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 66%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-panel);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));transition:box-shadow .15s}
+/* ── Capsule: shared shell ─────────────────────────────────────── */
+.fm-capsule{pointer-events:auto;display:flex;box-sizing:border-box;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 66%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-panel);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(14px));transition:box-shadow .15s,border-radius .2s,padding .2s}
 .fm-capsule:hover{box-shadow:var(--dsw-elevation-prominent)}
-.fm-root-narrow .fm-capsule{min-height:40px;padding:6px 12px}
-.fm-capsule-stat{display:flex;flex-direction:column;gap:2px;min-width:52px}
-.fm-capsule-label{font-size:10px;line-height:14px;color:var(--dsw-alias-label-tertiary);letter-spacing:.02em}
-.fm-capsule-value{font-size:13px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums}
-.fm-capsule-bar{height:3px;border-radius:2px;background:color-mix(in srgb, var(--dsw-alias-bg-layer-2) 70%, transparent);overflow:hidden}
-.fm-capsule-bar-fill{display:block;height:100%;border-radius:2px;transition:width .5s ease}
-.fm-capsule-sep{width:1px;align-self:stretch;background:var(--dsw-alias-border-l2)}
+/* Free-floating: compact pill. Font sizes unchanged from before; the
+   savings come from dropping the text labels and tightening padding. */
+.fm-capsule-free{align-items:center;gap:9px;width:max-content;height:40px;padding:0 12px;border-radius:999px}
+.fm-c-stat{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fm-c-value{font-size:13px;font-weight:600;line-height:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fm-c-bar{display:block;height:2px;border-radius:2px;background:color-mix(in srgb, var(--dsw-alias-bg-layer-2) 70%, transparent);overflow:hidden}
+.fm-c-bar-fill{display:block;border-radius:2px;transition:width .5s ease,height .5s ease}
+/* Which reading is which, without text: a tinted dot before the number. */
+.fm-c-stat-cpu .fm-c-value::before,.fm-c-stat-mem .fm-c-value::before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:4px;vertical-align:middle;background:var(--dsw-alias-brand-primary);opacity:.85}
+.fm-c-stat-mem .fm-c-value::before{background:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));opacity:1}
+.fm-c-sep{width:1px;height:18px;background:var(--dsw-alias-border-l2);flex:none}
+/* Edge-docked: slim vertical strip. Readings stack; each gets a vertical
+   bar. The edge-side corners go square so it reads as attached. */
+.fm-capsule-docked{flex-direction:column;justify-content:center;gap:10px;width:58px;height:124px;padding:10px 8px;border-radius:12px}
+.fm-capsule-docked .fm-c-stat{flex-direction:row;align-items:center;gap:4px;width:100%}
+.fm-capsule-docked .fm-c-value{font-size:13px;line-height:16px;flex:1}
+.fm-capsule-docked .fm-c-bar{width:3px;height:26px;border-radius:2px;flex:none;display:flex;flex-direction:column;justify-content:flex-end}
+.fm-capsule-docked .fm-c-bar-fill{width:100%;transition:height .5s ease}
+.fm-capsule-docked .fm-c-sep{width:24px;height:1px}
+.fm-dock-left{border-top-left-radius:0;border-bottom-left-radius:0}
+.fm-dock-right{border-top-right-radius:0;border-bottom-right-radius:0}
 .fm-panel{pointer-events:auto;box-sizing:border-box;width:300px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:10px 12px 12px;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 78%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px))}
 .fm-panel *{user-select:text;-webkit-user-select:text}
 .fm-grabber{display:none}
