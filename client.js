@@ -132,8 +132,6 @@ window.__ModuleLoader__.load({
 .sm-list{display:flex;flex-direction:column;gap:8px}
 .sm-card{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);cursor:pointer;transition:border-color .15s,background .15s,transform .15s,box-shadow .15s}
 .sm-card:hover{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,.09)}
-.sm-avatar{width:36px;height:36px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 13%,transparent);color:var(--dsw-alias-brand-primary)}
-.sm-avatar-agent{background:color-mix(in srgb,var(--dsw-alias-state-idle-primary) 16%,transparent);color:var(--dsw-alias-state-idle-primary)}
 .sm-card-main{flex:1;min-width:0}
 .sm-name{font-size:14px;font-weight:600;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sm-desc{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -150,13 +148,13 @@ window.__ModuleLoader__.load({
 @keyframes sm-pulse{0%,100%{opacity:1}50%{opacity:.45}}
 .sm-back{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:9px;padding:6px 12px;font-size:12.5px;cursor:pointer;margin-bottom:14px;font-family:inherit;transition:color .15s,background .15s,border-color .15s}
 .sm-back:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}
-.sm-hero{display:flex;gap:14px;padding:18px;border-radius:16px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);margin-bottom:14px}
-.sm-hero .sm-avatar{width:46px;height:46px;border-radius:13px;font-size:19px}
-.sm-hero-main{flex:1;min-width:0}
-.sm-hero-name{font-size:18px;font-weight:700;line-height:1.3;word-break:break-word}
-.sm-hero-desc{font-size:13px;color:var(--dsw-alias-label-secondary);line-height:1.6;margin-top:4px}
-.sm-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.sm-path{margin-top:10px;font-family:'SF Mono',Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:8px;padding:4px 8px;word-break:break-all;line-height:1.5}
+.sm-hero{display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:16px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);margin-bottom:14px}
+.sm-hero-top{display:flex;align-items:flex-start;gap:12px}
+.sm-hero-name{flex:1;min-width:0;font-size:18px;font-weight:700;line-height:1.3;word-break:break-word;padding-top:3px}
+.sm-confirm-inline{display:flex;gap:8px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.sm-hero-desc{font-size:13px;color:var(--dsw-alias-label-secondary);line-height:1.6}
+.sm-meta{display:flex;flex-wrap:wrap;gap:6px}
+.sm-path{font-family:'SF Mono',Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:8px;padding:4px 8px;word-break:break-all;line-height:1.5}
 .sm-code{border-radius:14px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow:hidden;margin-bottom:14px}
 .sm-code-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 60%,transparent)}
 .sm-code-dot{width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-brand-primary);opacity:.7;flex:none}
@@ -283,36 +281,25 @@ window.__ModuleLoader__.load({
       return h(SmPage, { toast: props.toast },
         h('button', { className: 'sm-back', onClick: props.onBack }, h(IcBack), '返回列表'),
         h('div', { className: 'sm-hero' },
-          h('div', { className: 'sm-avatar' + (writable ? '' : ' sm-avatar-agent') }, (s.name[0] || '?').toUpperCase()),
-          h('div', { className: 'sm-hero-main' },
+          h('div', { className: 'sm-hero-top' },
             h('div', { className: 'sm-hero-name' }, s.name),
-            h('div', { className: 'sm-hero-desc' }, s.description || '（无描述）'),
-            h('div', { className: 'sm-meta' },
-              h('span', { className: 'sm-chip ' + (writable ? 'sm-chip-success' : 'sm-chip-idle') }, writable ? 'DSH 技能目录 · 可写' : 'Agent 技能目录 · 只读'),
-              h('span', { className: 'sm-chip sm-chip-idle' }, s.format === 'bundle' ? '目录束' : '单文件')),
-            h('div', { className: 'sm-path' }, s.source))),
+            confirming
+              ? h('div', { className: 'sm-confirm-inline' },
+                  h('button', { className: 'sm-btn sm-btn-ghost', onClick: props.onCancelDelete }, '取消'),
+                  h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: props.onConfirmDelete }, h(IcTrash), '确认删除'))
+              : h('button', { className: 'sm-btn sm-btn-danger', onClick: props.onRequestDelete, title: '删除技能' }, h(IcTrash), '删除技能')),
+          h('div', { className: 'sm-hero-desc' }, s.description || '（无描述）'),
+          h('div', { className: 'sm-meta' },
+            h('span', { className: 'sm-chip ' + (writable ? 'sm-chip-success' : 'sm-chip-idle') }, writable ? 'DSH 技能目录' : 'Agent 技能目录'),
+            h('span', { className: 'sm-chip sm-chip-idle' }, s.format === 'bundle' ? '目录束' : '单文件')),
+          h('div', { className: 'sm-path' }, s.source)),
         h('div', { className: 'sm-code' },
           h('div', { className: 'sm-code-head' },
             h('span', { className: 'sm-code-dot' }),
             h('span', { className: 'sm-code-name' }, 'SKILL.md'),
             h('button', { className: 'sm-copy', onClick: copyBody },
               copied ? h(IcCheck) : h(IcCopy), copied ? '已复制' : '复制')),
-          h('pre', { className: 'sm-pre' }, s.body || '（空）')),
-        writable
-          ? (confirming
-            ? h('div', { className: 'sm-confirm' },
-                h('div', { className: 'sm-confirm-main' },
-                  h('div', { className: 'sm-confirm-title' }, '删除技能 "' + s.name + '"？'),
-                  h('div', { className: 'sm-confirm-sub' }, '此操作不可撤销')),
-                h('div', { className: 'sm-danger-actions' },
-                  h('button', { className: 'sm-btn sm-btn-ghost', onClick: props.onCancelDelete }, '取消'),
-                  h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: props.onConfirmDelete }, h(IcTrash), '确认删除')))
-            : h('div', { className: 'sm-danger' },
-                h('div', { className: 'sm-danger-text' }, '删除后该技能将不再被 DSH 加载，', h('b', null, '此操作不可撤销'), '。'),
-                h('div', { className: 'sm-danger-actions' },
-                  h('button', { className: 'sm-btn sm-btn-danger', onClick: props.onRequestDelete }, h(IcTrash), '删除技能'))))
-          : h('div', { className: 'sm-danger' },
-              h('div', { className: 'sm-danger-text' }, '该技能位于 Agent 技能目录（只读），如需管理请直接编辑其源文件。')));
+          h('pre', { className: 'sm-pre' }, s.body || '（空）')));
     }
 
     // ── Manual create view ──────────────────────────────────────
@@ -493,7 +480,6 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sm-list' },
             scanned.map(function (s, i) {
               return h('div', { key: 'scan-' + i, className: 'sm-card', style: { cursor: 'default', transform: 'none' } },
-                h('div', { className: 'sm-avatar' }, (s.name[0] || '?').toUpperCase()),
                 h('div', { className: 'sm-card-main' },
                   h('div', { className: 'sm-name' }, s.name),
                   h('div', { className: 'sm-desc' }, s.description || '（无描述）')),
@@ -627,7 +613,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'sm-sec-title' }, title),
             h('span', { className: 'sm-count' }, String(list.length)),
             h('span', { style: { flex: '1' } }),
-            h('span', { className: 'sm-chip ' + (writable ? 'sm-chip-success' : 'sm-chip-idle') }, writable ? '可写' : '只读')),
+            h('span', { className: 'sm-chip ' + (writable ? 'sm-chip-success' : 'sm-chip-idle') }, writable ? '可写' : '可删除')),
           loading
             ? h('div', null,
                 h('div', { className: 'sm-skel' }),
@@ -639,7 +625,7 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'sm-empty-sub' },
                     q ? '换个关键词试试'
                       : writable ? '点击右上角「创建技能」或「导入技能」开始'
-                        : '该目录由外部工具维护，插件仅提供只读查看'))
+                        : '该目录来自外部工具，可在此删除技能'))
               : h('div', { className: 'sm-list' },
                   list.map(function (s, i) {
                     return h('div', {
@@ -647,17 +633,14 @@ window.__ModuleLoader__.load({
                       className: 'sm-card',
                       onClick: function () { setSelectedSkill(s); setView('detail'); },
                     },
-                      h('div', { className: 'sm-avatar' + (dir === 'dsh' ? '' : ' sm-avatar-agent') }, (s.name[0] || '?').toUpperCase()),
                       h('div', { className: 'sm-card-main' },
                         h('div', { className: 'sm-name' }, s.name),
                         h('div', { className: 'sm-desc' }, s.description || '（无描述）')),
-                      writable
-                        ? h('button', {
-                            className: 'sm-del',
-                            title: '删除技能',
-                            onClick: function (e) { e.stopPropagation(); setPendingDelete({ dir: dir, name: s.name }); },
-                          }, h(IcTrash), '删除')
-                        : null,
+                      h('button', {
+                        className: 'sm-del',
+                        title: '删除技能',
+                        onClick: function (e) { e.stopPropagation(); setPendingDelete({ dir: dir, name: s.name }); },
+                      }, h(IcTrash), '删除'),
                       h(IcChevron));
                   })));
       }
