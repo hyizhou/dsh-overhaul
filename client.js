@@ -268,7 +268,7 @@ window.__ModuleLoader__.load({
     function SmPageHead(props) {
       return h('div', { className: 'sm-head', style: { marginBottom: '14px', alignItems: 'center' } },
         h('button', { className: 'sm-back', style: { marginBottom: '0' }, onClick: props.onBack },
-          h(IcBack), props.backLabel || '返回'),
+          h(IcBack), '返回'),
         h('div', { className: 'sm-titles' },
           h('h1', { className: 'sm-title' }, props.title),
           props.sub ? h('div', { className: 'sm-sub' }, props.sub) : null),
@@ -295,7 +295,7 @@ window.__ModuleLoader__.load({
 
       return h(SmPage, { toast: props.toast },
         h(SmPageHead, {
-          onBack: props.onBack, backLabel: '返回列表',
+          onBack: props.onBack,
           title: s.name, sub: '技能详情',
         },
           confirming
@@ -306,7 +306,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'sm-hero' },
           h('div', { className: 'sm-hero-desc' }, s.description || '（无描述）'),
           h('div', { className: 'sm-meta' },
-            h('span', { className: 'sm-chip ' + (writable ? 'sm-chip-success' : 'sm-chip-idle') }, writable ? 'DSH 技能目录' : 'Agent 技能目录'),
+            h('span', { className: 'sm-chip sm-chip-idle' }, writable ? 'DSH 技能目录' : 'Agent 技能目录'),
             h('span', { className: 'sm-chip sm-chip-idle' }, s.format === 'bundle' ? '目录束' : '单文件')),
           h('div', { className: 'sm-path' }, s.source)),
         h('div', { className: 'sm-code' },
@@ -352,7 +352,7 @@ window.__ModuleLoader__.load({
 
       return h(SmPage, { fill: true, toast: props.toast },
         h(SmPageHead, {
-          onBack: props.onBack, backLabel: '返回',
+          onBack: props.onBack,
           title: '创建技能', sub: '保存到 DSH 技能目录 · 写完即可被新会话使用',
         }),
         h('form', { className: 'sm-form sm-form-fill', onSubmit: handleSubmit },
@@ -516,7 +516,7 @@ window.__ModuleLoader__.load({
 
       return h(SmPage, { toast: props.toast },
         h(SmPageHead, {
-          onBack: props.onBack, backLabel: '返回列表',
+          onBack: props.onBack,
           title: '导入技能', sub: '从 ZIP 包或 Git 仓库批量导入，先扫描预览再确认',
         }),
         h('div', { className: 'sm-seg' },
@@ -622,13 +622,11 @@ window.__ModuleLoader__.load({
       var dshSkills = skills.filter(function (s) { return s.directory === 'dsh' && matches(s); });
       var agentSkills = skills.filter(function (s) { return s.directory === 'agent' && matches(s); });
 
-      function renderSection(title, list, dir, writable) {
+      function renderSection(title, list, dir, emptyHint) {
         return h('div', { className: 'sm-section', key: dir },
           h('div', { className: 'sm-sec-head' },
             h('span', { className: 'sm-sec-title' }, title),
-            h('span', { className: 'sm-count' }, String(list.length)),
-            h('span', { style: { flex: '1' } }),
-            h('span', { className: 'sm-chip ' + (writable ? 'sm-chip-success' : 'sm-chip-idle') }, writable ? '可写' : '可删除')),
+            h('span', { className: 'sm-count' }, String(list.length))),
           loading
             ? h('div', null,
                 h('div', { className: 'sm-skel' }),
@@ -637,10 +635,7 @@ window.__ModuleLoader__.load({
             : list.length === 0
               ? h('div', { className: 'sm-empty' },
                   h('div', null, q ? '无匹配技能' : '暂无技能'),
-                  h('div', { className: 'sm-empty-sub' },
-                    q ? '换个关键词试试'
-                      : writable ? '点击右上角「创建技能」或「导入技能」开始'
-                        : '该目录来自外部工具，可在此删除技能'))
+                  h('div', { className: 'sm-empty-sub' }, q ? '换个关键词试试' : emptyHint))
               : h('div', { className: 'sm-list' },
                   list.map(function (s, i) {
                     return h('div', {
@@ -723,8 +718,8 @@ window.__ModuleLoader__.load({
                 onChange: function (e) { setQuery(e.target.value); },
               }))
           : null,
-        renderSection('DSH 技能目录', dshSkills, 'dsh', true),
-        renderSection('Agent 技能目录', agentSkills, 'agent', false),
+        renderSection('DSH 技能目录', dshSkills, 'dsh', '点击右上角「创建技能」或「导入技能」开始'),
+        renderSection('Agent 技能目录', agentSkills, 'agent', '该目录由外部工具维护'),
         pendingDelete
           ? h('div', { className: 'sm-confirm' },
               h('div', { className: 'sm-confirm-main' },
