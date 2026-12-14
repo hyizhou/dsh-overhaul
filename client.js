@@ -2,7 +2,11 @@
  * dsh_oh — Client half（合并自 @local/skill-manager 与 @local/dsh-float-monitor）。
  *
  * 每个功能点是独立的 Loader 行（可在插件详情页「包含的组件」里单独开关）。
- * Client 周期性探测各功能点的 Host 路由是否存活：
+ * 宿主限制：一个包只能有一个 client 入口，所以三个功能的 UI 共用本文件；
+ * 但文件内部按功能做**分段隔离**——每个功能在自己的闭包里定义，定义期的
+ * 异常只让该功能缺席，不影响其它功能（见 defineFeature）。
+ *
+ * Client 周期期探测各功能点的 Host 路由是否存活：
  *   - /skill-manager/list            存活 → 挂载侧栏“技能”面板图标 + 主栏管理面板
  *   - /api/float-monitor/snapshot    存活 → 挂载 shell.overlay 半透明资源胶囊浮窗
  * 组件开关翻转（路由出现/消失）后，页面会在数秒内自动挂载/卸载对应 UI。
@@ -16,16 +20,33 @@ window.__ModuleLoader__.load({
     const { useState, useEffect, useCallback, useRef, useMemo } = React;
 
     const FEATURES_POLL_MS = 5000;
-    /** 功能点 → 探测路由：路由可访问即视为该组件已启用。 */
-    const FEATURE_PROBES = [
-      { name: 'skillManager', path: '/skill-manager/list' },
-      { name: 'floatMonitor', path: '/api/float-monitor/snapshot' },
-    ];
+
+    /**
+     * 在隔离闭包里定义一个功能。define 抛错（定义期异常，如某个组件
+     * 模块级求值失败）只让该功能返回 null，其它功能不受影响。
+     * 返回的 feature 形如 { probe, register(ctx) }。
+     */
+    function defineFeature(id, define) {
+      try {
+        return define();
+      } catch (error) {
+        console.error(`[dsh-oh] feature "${id}" failed to define:`, error);
+        return null;
+      }
+    }
+
+    /**
+     * 功能表：key 为功能名，value 为 defineFeature 的结果。
+     * 每个功能自包含：探测路由、注册/卸载逻辑都在自己的闭包里，
+     * 功能之间零引用。新增功能只需在此追加一项。
+     */
+    const FEATURES = {
 
     // ══════════════════════════════════════════════════════════════
     // Section 1: Skill Manager UI（技能管理器面板）
     // ================================================================
 
+    skillManager: defineFeature('skillManager', function () {
     const SM_API = {
       async list() {
         const res = await fetch('/skill-manager/list');
@@ -772,10 +793,56 @@ window.__ModuleLoader__.load({
           : null);
     }
 
+    // ── skill-manager：注册 + 探测 ────────────────────────────────
+
+    /** 注册技能管理器 UI：侧栏图标 + 主栏面板。返回卸载函数。 */
+    function registerSkillManagerUI(ctx) {
+      try {
+        const offIcon = ctx.slots.inject('sidebar.panellist', function () {
+          return ctx.slots.register({
+            name: 'sidebar.panellist',
+            id: 'skills',
+            order: 20,
+            label: '技能',
+          }, function SidebarIcon() {
+            return h('svg', {
+              viewBox: '0 0 24 24', width: '20', height: '20',
+              fill: 'none', style: { display: 'block' },
+            },
+              h('path', {
+                d: 'M12 2L4 5v6c0 5 3.5 9.5 8 11 4.5-1.5 8-6 8-11V5l-8-3z',
+                stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none',
+              })
+            );
+          });
+        });
+        const offMain = ctx.slots.inject('main', function () {
+          return ctx.slots.register({
+            name: 'main',
+            key: 'skills',
+          }, function MainPanel() {
+            return h(SkillManagerPanel);
+          });
+        });
+        return function () { offMain(); offIcon(); };
+      } catch (error) {
+        // 重复注册等竞态只降级为告警，不拖垮本模块的其余功能。
+        console.warn('[dsh-oh] skill-manager UI 注册失败:', error);
+        return function () {};
+      }
+    }
+
+    return {
+      probe: '/skill-manager/list',
+      register: registerSkillManagerUI,
+    };
+    }), // ← skillManager
+
     // ══════════════════════════════════════════════════════════════
     // Section 2: Float Monitor UI（浮窗资源监控）
     // ================================================================
 
+    floatMonitor: defineFeature('floatMonitor', function () {
     const FM_API = '/api/float-monitor/snapshot';
     const FM_POLL_MS = 2500;
     const FM_NARROW = '(max-width: 767px)';
@@ -1257,46 +1324,7 @@ window.__ModuleLoader__.load({
 @media (pointer:coarse){.fm-capsule{min-height:44px}}
 `;
 
-    // ══════════════════════════════════════════════════════════════
-    // Section 3: Feature registration + 组件开关对账
-    // ================================================================
-
-    /** 注册技能管理器 UI：侧栏图标 + 主栏面板。返回卸载函数。 */
-    function registerSkillManagerUI(ctx) {
-      try {
-        const offIcon = ctx.slots.inject('sidebar.panellist', function () {
-          return ctx.slots.register({
-            name: 'sidebar.panellist',
-            id: 'skills',
-            order: 20,
-            label: '技能',
-          }, function SidebarIcon() {
-            return h('svg', {
-              viewBox: '0 0 24 24', width: '20', height: '20',
-              fill: 'none', style: { display: 'block' },
-            },
-              h('path', {
-                d: 'M12 2L4 5v6c0 5 3.5 9.5 8 11 4.5-1.5 8-6 8-11V5l-8-3z',
-                stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none',
-              })
-            );
-          });
-        });
-        const offMain = ctx.slots.inject('main', function () {
-          return ctx.slots.register({
-            name: 'main',
-            key: 'skills',
-          }, function MainPanel() {
-            return h(SkillManagerPanel);
-          });
-        });
-        return function () { offMain(); offIcon(); };
-      } catch (error) {
-        // 重复注册等竞态只降级为告警，不拖垮本模块的其余功能。
-        console.warn('[dsh-oh] skill-manager UI 注册失败:', error);
-        return function () {};
-      }
-    }
+    // ── float-monitor：注册 + 探测 ───────────────────────────────
 
     /** 注册浮窗资源监控 UI：词典 + shell.overlay 胶囊浮窗。返回卸载函数。 */
     function registerFloatMonitorUI(ctx) {
@@ -1323,29 +1351,42 @@ window.__ModuleLoader__.load({
       }
     }
 
+    return {
+      probe: '/api/float-monitor/snapshot',
+      register: registerFloatMonitorUI,
+    };
+    }), // ← floatMonitor
+
+    }; // ← FEATURES
+
+    // ══════════════════════════════════════════════════════════════
+    // Section 3: 通用对账循环（只认 FEATURES 表，不含任何功能细节）
+    // ================================================================
+
     // ── Plugin registration ───────────────────────────────────────
 
     return {
       inject: ['slots', 'locale'],
       apply: function (ctx) {
-        const active = { skillManager: null, floatMonitor: null };
+        /** 功能名 → 当前生效的卸载函数（null 表示未挂载）。 */
+        const active = new Map(Object.keys(FEATURES).map((name) => [name, null]));
 
         const setFeature = function (name, enabled) {
-          const current = active[name];
+          const current = active.get(name);
           if (enabled && !current) {
-            active[name] = name === 'skillManager'
-              ? registerSkillManagerUI(ctx)
-              : registerFloatMonitorUI(ctx);
+            const feature = FEATURES[name];
+            if (feature) active.set(name, feature.register(ctx));
           } else if (!enabled && current) {
-            active[name] = null;
-            current();
+            active.set(name, null);
+            try { current(); } catch (error) { console.warn(`[dsh-oh] feature "${name}" 卸载失败:`, error); }
           }
         };
 
         const check = async function () {
-          for (const { name, path } of FEATURE_PROBES) {
+          for (const [name, feature] of Object.entries(FEATURES)) {
+            if (!feature) continue; // 定义失败的功能：跳过，不影响其它
             try {
-              const res = await fetch(path, { method: 'HEAD', cache: 'no-store' });
+              const res = await fetch(feature.probe, { method: 'HEAD', cache: 'no-store' });
               // 路由存在且可访问 → 组件已启用；404（组件关闭）→ 卸载 UI。
               setFeature(name, res.ok);
             } catch {
@@ -1362,9 +1403,10 @@ window.__ModuleLoader__.load({
           return function () {
             clearInterval(timer);
             document.removeEventListener('visibilitychange', onVisible);
-            for (const name of Object.keys(active)) {
-              active[name]?.();
-              active[name] = null;
+            for (const [name, off] of active) {
+              if (!off) continue;
+              active.set(name, null);
+              try { off(); } catch (error) { console.warn(`[dsh-oh] feature "${name}" 卸载失败:`, error); }
             }
           };
         }, 'dsh-oh: component reconciliation');
