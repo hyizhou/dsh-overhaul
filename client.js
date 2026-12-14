@@ -854,6 +854,9 @@ window.__ModuleLoader__.load({
     // on screen.
     const FM_PANEL_W = 300;
     const FM_PANEL_H = 460;
+    /** Safety timeout for the close transition; slightly above the CSS
+     *  duration so the panel unmounts even if transitionend never fires. */
+    const FM_LEAVE_MS = 260;
     /** Collapsed capsule (free-floating): two 28px gauges side by side. */
     const FM_CAPSULE_W = 68;
     const FM_CAPSULE_H = 36;
@@ -1150,7 +1153,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Expanded detail panel (desktop floating card / mobile bottom sheet). */
-    function FmPanel({ sample, history, t, mobile, stale, entered, onCollapse, drag }) {
+    function FmPanel({ sample, history, t, mobile, stale, phase, onCollapse, drag }) {
       const s = sample;
       const row = (label, value, pct) => h('div', { className: 'fm-row' },
         h('div', { className: 'fm-row-head' },
@@ -1168,7 +1171,7 @@ window.__ModuleLoader__.load({
       const panelCls = [
         'fm-panel',
         mobile ? 'fm-panel-sheet' : '',
-        entered ? 'fm-panel-entered' : 'fm-panel-entering',
+        `fm-panel-${phase}`,
       ].filter(Boolean).join(' ');
       return h('div', {
         className: panelCls,
@@ -1218,13 +1221,15 @@ window.__ModuleLoader__.load({
       const t = props.t;
       const [sample, setSample] = useState(null);
       const [history, setHistory] = useState([]);
+      // User intent: the panel should be open. The DOM presence is `mounted`,
+      // which lags `expanded` by the leave transition so closing can animate.
       const [expanded, setExpanded] = useState(false);
+      const [mounted, setMounted] = useState(false);
+      // 'entering' → (next frame) 'entered' → on close 'leaving' → unmount.
+      const [phase, setPhase] = useState('entered');
       // True once the user has dragged the expanded panel's head; the panel
       // then follows `pos` instead of the top-centred default. Reset on open.
       const [panelMoved, setPanelMoved] = useState(false);
-      // Drives the open/close transition: flipped to false on the frame
-      // after mount so CSS can animate from the "enter" state.
-      const [entered, setEntered] = useState(false);
       const [stale, setStale] = useState(false);
       // Restored position, or the default: docked flush at the bottom-right
       // corner (as if the user had dropped it there). Resolved lazily so the
@@ -1430,13 +1435,24 @@ window.__ModuleLoader__.load({
 
       const toggle = useCallback(() => setExpanded((v) => !v), []);
 
-      // Opening: reset the panel to the top-centred default and run the
-      // enter transition (render in the "enter" state, then flip next frame).
+      // Open/close transitions. Opening mounts the panel in the "entering"
+      // pose and flips it to "entered" next frame; closing flips to "leaving"
+      // and unmounts only after the CSS transition has played (or a safety
+      // timeout, in case transitionend never fires, e.g. reduced motion).
       useEffect(() => {
-        if (!expanded) { setEntered(false); return; }
-        setPanelMoved(false);
-        const raf = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)));
-        return () => cancelAnimationFrame(raf);
+        if (expanded) {
+          setMounted(true);
+          setPanelMoved(false);
+          setPhase('entering');
+          const raf = requestAnimationFrame(() => requestAnimationFrame(() => setPhase('entered')));
+          return () => cancelAnimationFrame(raf);
+        }
+        // Close from whatever phase we are in (even mid-enter): the panel
+        // fades out from its current pose instead of finishing the enter.
+        setPhase('leaving');
+        const done = () => setMounted(false);
+        const timer = setTimeout(done, FM_LEAVE_MS);
+        return () => clearTimeout(timer);
       }, [expanded]);
 
       // Pointer handlers shared by the capsule and the expanded panel's head.
@@ -1457,14 +1473,16 @@ window.__ModuleLoader__.load({
       const vw = document.documentElement.clientWidth ?? window.innerWidth;
       const vh = document.documentElement.clientHeight ?? window.innerHeight;
       let style;
-      if (narrow && expanded) {
+      // Layout follows DOM presence (mounted), not intent: during the leave
+      // transition the panel is still on screen and keeps the panel layout.
+      if (narrow && mounted) {
         style = undefined; // CSS-anchored bottom sheet
       } else if (!pos) {
         // Only reachable for the expanded panel before a position exists.
         style = vw - 32 >= FM_PANEL_W && vh - 32 >= FM_PANEL_H
           ? { right: '16px', bottom: '16px' }
           : { left: '16px', top: '16px' };
-      } else if (!expanded) {
+      } else if (!mounted) {
         style = { left: `${pos.x}px`, top: `${pos.y}px` };
       } else {
         style = panelMoved
@@ -1478,23 +1496,23 @@ window.__ModuleLoader__.load({
             })();
       }
 
-      const rootClass = ['fm-root', expanded ? 'fm-root-expanded' : '', narrow ? 'fm-root-narrow' : '']
+      const rootClass = ['fm-root', mounted ? 'fm-root-expanded' : '', narrow ? 'fm-root-narrow' : '']
         .filter(Boolean)
         .join(' ');
 
       return h('div', {
         className: rootClass,
-        style: narrow && expanded ? undefined : style,
+        style: narrow && mounted ? undefined : style,
       },
         h('style', { dangerouslySetInnerHTML: { __html: FM_CSS } }),
-        expanded
+        mounted
           ? h(FmPanel, {
             sample,
             history,
             t,
             mobile: narrow,
             stale,
-            entered,
+            phase,
             onCollapse: () => setExpanded(false),
             drag: handlers,
           })
@@ -1530,12 +1548,14 @@ window.__ModuleLoader__.load({
 .fm-dock-left{border-top-left-radius:0;border-bottom-left-radius:0;border-left-color:transparent}
 .fm-dock-right{border-top-right-radius:0;border-bottom-right-radius:0;border-right-color:transparent}
 .fm-panel{pointer-events:auto;box-sizing:border-box;width:300px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:10px 12px 12px;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 78%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));transform-origin:top center;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}
-/* Open transition: desktop drops down from slightly above; the mobile sheet
-   slides up from below. The entered class is flipped a frame after mount. */
+/* Open/close transitions: desktop drops down from slightly above on open and
+   retracts back up on close; the mobile sheet slides up from below and back
+   down. The phase class is flipped by JS (entering → entered → leaving). */
 .fm-panel-entering{transform:translateY(-8px) scale(.94);opacity:0}
 .fm-panel-entered{transform:none;opacity:1}
-.fm-panel-sheet.fm-panel-entering{transform:translateY(24px)}
-@media (prefers-reduced-motion:reduce){.fm-panel{transition:none}.fm-panel-entering{transform:none;opacity:1}}
+.fm-panel-leaving{transform:translateY(-8px) scale(.94);opacity:0;pointer-events:none;transition-duration:.16s}
+.fm-panel-sheet.fm-panel-entering,.fm-panel-sheet.fm-panel-leaving{transform:translateY(24px)}
+@media (prefers-reduced-motion:reduce){.fm-panel{transition:none}.fm-panel-entering,.fm-panel-leaving{transform:none;opacity:1}}
 .fm-panel *{user-select:text;-webkit-user-select:text}
 .fm-panel-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .fm-panel-title{font-size:13px;font-weight:600;flex:1;min-width:0;overflow-wrap:anywhere}
