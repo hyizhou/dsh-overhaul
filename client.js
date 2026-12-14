@@ -857,14 +857,13 @@ window.__ModuleLoader__.load({
     /** Collapsed capsule (free-floating). */
     const FM_CAPSULE_W = 132;
     const FM_CAPSULE_H = 40;
-    /** Edge-docked capsule: a slim vertical strip that hugs a screen edge
-     *  while keeping both readings fully visible. */
-    const FM_DOCK_W = 58;
-    const FM_DOCK_H = 124;
-    /** Release distance: dragging further than this from the edge undocks. */
-    const FM_UNDOCK_DIST = 28;
-    /** Snap zone: dropping the capsule within this distance docks it. */
-    const FM_DOCK_DIST = 24;
+    /** Edge-docked capsule: a flat strip that hangs from the top edge
+     *  (menu-bar style) while keeping both readings fully visible. */
+    const FM_DOCK_W = 150;
+    const FM_DOCK_H = 30;
+    /** Snap zone: dropping the capsule within this distance of the top
+     *  edge docks it. */
+    const FM_DOCK_DIST = 18;
     const FM_EDGE_GAP = 0;
 
     const fmZh = {
@@ -922,7 +921,7 @@ window.__ModuleLoader__.load({
       return `${kbps.toFixed(0)} KB/s`;
     }
 
-    /** Restored position: { x, y, dock: null | 'left' | 'right' }. */
+    /** Restored position: { x, y, dock: null | 'top' }. */
     function fmLoadPos() {
       try {
         const raw = JSON.parse(localStorage.getItem(FM_POS_KEY) ?? 'null');
@@ -930,7 +929,8 @@ window.__ModuleLoader__.load({
           return {
             x: raw.x,
             y: raw.y,
-            dock: raw.dock === 'left' || raw.dock === 'right' ? raw.dock : null,
+            // Earlier builds stored 'left'/'right' side docks; treat those as free.
+            dock: raw.dock === 'top' ? 'top' : null,
           };
         }
       } catch {}
@@ -965,32 +965,40 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /** Same clamp but allowing the box to touch the given screen edge. */
+    /** Clamp with the standard 8px margins, but let y reach the dock top
+     *  when the capsule is docked to the top edge. */
     function fmClampBoxEdge(x, y, w, h, edge) {
       const { vw, vh } = fmViewport();
-      const minX = edge === 'left' ? FM_EDGE_GAP : 8;
-      const maxX = edge === 'right' ? vw - w - FM_EDGE_GAP : vw - w - 8;
+      const minY = edge === 'top' ? fmDockTop() : 8;
       return {
-        x: Math.max(minX, Math.min(x, Math.max(minX, maxX))),
-        y: Math.max(8, Math.min(y, Math.max(8, vh - h - 8))),
+        x: Math.max(8, Math.min(x, Math.max(8, vw - w - 8))),
+        y: Math.max(minY, Math.min(y, Math.max(minY, vh - h - 8))),
       };
     }
 
     /**
+     * Y of the top-dock line. Desktop hosts reserve a title-bar strip via
+     * --dsh-frame-top-clearance (macOS traffic lights, Windows caption);
+     * the docked capsule hangs just below it. In a plain browser tab the
+     * variable is unset, so the capsule hugs the real top edge.
+     */
+    function fmDockTop() {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue('--dsh-frame-top-clearance').trim();
+      const n = raw ? parseFloat(raw) : 0;
+      return Number.isFinite(n) && n > 0 ? Math.round(n) : FM_EDGE_GAP;
+    }
+
+    /**
      * Resolve a free-floating drop into a docked state. If the capsule's
-     * left/right side lands within FM_DOCK_DIST of a screen edge, snap it to
-     * that edge; otherwise keep it where it was dropped.
+     * top lands within FM_DOCK_DIST of the dock line, snap it there
+     * (keeping its horizontal position); otherwise keep it where dropped.
      */
     function fmResolveDrop(x, y) {
-      const { vw } = fmViewport();
       const size = fmCapsuleSize(false);
-      const leftGap = x;
-      const rightGap = vw - (x + size.w);
-      if (leftGap <= FM_DOCK_DIST && leftGap <= rightGap) {
-        return { x: FM_EDGE_GAP, y, dock: 'left' };
-      }
-      if (rightGap <= FM_DOCK_DIST) {
-        return { x: vw - FM_DOCK_W - FM_EDGE_GAP, y, dock: 'right' };
+      const top = fmDockTop();
+      if (y <= top + FM_DOCK_DIST) {
+        const c = fmClampBoxEdge(x, top, FM_DOCK_W, FM_DOCK_H, 'top');
+        return { x: c.x, y: c.y, dock: 'top' };
       }
       const c = fmClampBox(x, y, size.w, size.h);
       return { x: c.x, y: c.y, dock: null };
@@ -1035,9 +1043,9 @@ window.__ModuleLoader__.load({
      * Collapsed capsule. Two shapes share one data set:
      *   free   — compact pill: two readings side by side, no text labels
      *            (colour + order distinguish CPU / memory), font size kept.
-     *   docked — slim vertical strip hugging a screen edge: readings stacked,
-     *            each with a vertical bar alongside, so everything stays
-     *            readable while the capsule takes minimal horizontal room.
+     *   docked — flat strip hanging from the top edge: same row layout,
+     *            shorter, so it stays out of the way while both readings
+     *            remain visible.
      */
     function FmCapsule({ sample, t, aria, onActivate, drag, dock }) {
       const cpu = sample?.cpu;
@@ -1051,14 +1059,14 @@ window.__ModuleLoader__.load({
           h('span', {
             className: 'fm-c-bar-fill',
             style: {
-              width: dock ? '100%' : `${Math.max(0, Math.min(100, pct ?? 0))}%`,
-              height: dock ? `${Math.max(0, Math.min(100, pct ?? 0))}%` : '100%',
+              width: `${Math.max(0, Math.min(100, pct ?? 0))}%`,
+              height: '100%',
               background: fmBarColor(pct ?? 0),
             },
           })),
       );
       return h('div', {
-        className: ['fm-capsule', dock ? `fm-capsule-docked fm-dock-${dock}` : 'fm-capsule-free'].join(' '),
+        className: ['fm-capsule', dock ? 'fm-capsule-docked' : 'fm-capsule-free'].join(' '),
         role: 'button',
         tabIndex: 0,
         'aria-label': aria,
@@ -1163,10 +1171,9 @@ window.__ModuleLoader__.load({
             // its edge at the new viewport width.
             const next = p.dock
               ? (() => {
-                  const { vw } = fmViewport();
-                  const x = p.dock === 'left' ? FM_EDGE_GAP : vw - FM_DOCK_W - FM_EDGE_GAP;
-                  const c = fmClampBoxEdge(x, p.y, FM_DOCK_W, FM_DOCK_H, p.dock);
-                  return { x: c.x, y: c.y, dock: p.dock };
+                  // Docked to the top: keep x (re-clamped), keep y at the edge.
+                  const c = fmClampBoxEdge(p.x, fmDockTop(), FM_DOCK_W, FM_DOCK_H, 'top');
+                  return { x: c.x, y: c.y, dock: 'top' };
                 })()
               : (() => {
                   const c = fmClampBox(p.x, p.y, FM_CAPSULE_W, FM_CAPSULE_H);
@@ -1226,9 +1233,9 @@ window.__ModuleLoader__.load({
           if (!p) return p;
           const size = fmCapsuleSize(p.dock);
           const c = p.dock
-            ? fmClampBoxEdge(p.x, p.y, size.w, size.h, p.dock)
+            ? fmClampBoxEdge(p.x, fmDockTop(), size.w, size.h, 'top')
             : fmClampBox(p.x, p.y, size.w, size.h);
-          const next = { x: c.x, y: c.y, dock: p.dock ?? null };
+          const next = { x: c.x, y: c.y, dock: p.dock ? 'top' : null };
           return next.x === p.x && next.y === p.y && next.dock === p.dock ? p : next;
         });
       }, []);
@@ -1303,7 +1310,8 @@ window.__ModuleLoader__.load({
           // "peels off" the edge under the pointer.
           if (node.isCapsule) setPos((p) => (p?.dock ? { ...p, dock: null } : p));
         }
-        const next = fmClampBoxEdge(e.clientX - node.offX, e.clientY - node.offY, node.w, node.h, null);
+        // Allow y to reach 0 while dragging so the top snap zone is reachable.
+        const next = fmClampBoxEdge(e.clientX - node.offX, e.clientY - node.offY, node.w, node.h, 'top');
         // Once a drag has started the capsule is free (docking is decided
         // on drop), so write dock: null unconditionally here.
         setPos({ x: next.x, y: next.y, dock: null });
@@ -1419,16 +1427,13 @@ window.__ModuleLoader__.load({
 .fm-c-stat-cpu .fm-c-value::before,.fm-c-stat-mem .fm-c-value::before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:4px;vertical-align:middle;background:var(--dsw-alias-brand-primary);opacity:.85}
 .fm-c-stat-mem .fm-c-value::before{background:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));opacity:1}
 .fm-c-sep{width:1px;height:18px;background:var(--dsw-alias-border-l2);flex:none}
-/* Edge-docked: slim vertical strip. Readings stack; each gets a vertical
-   bar. The edge-side corners go square so it reads as attached. */
-.fm-capsule-docked{flex-direction:column;justify-content:center;gap:10px;width:58px;height:124px;padding:10px 8px;border-radius:12px}
-.fm-capsule-docked .fm-c-stat{flex-direction:row;align-items:center;gap:4px;width:100%}
-.fm-capsule-docked .fm-c-value{font-size:13px;line-height:16px;flex:1}
-.fm-capsule-docked .fm-c-bar{width:3px;height:26px;border-radius:2px;flex:none;display:flex;flex-direction:column;justify-content:flex-end}
-.fm-capsule-docked .fm-c-bar-fill{width:100%;transition:height .5s ease}
-.fm-capsule-docked .fm-c-sep{width:24px;height:1px}
-.fm-dock-left{border-top-left-radius:0;border-bottom-left-radius:0}
-.fm-dock-right{border-top-right-radius:0;border-bottom-right-radius:0}
+/* Top-docked: flat strip hanging from the top edge (menu-bar style).
+   Readings side by side, each with a horizontal bar; same font size. */
+.fm-capsule-docked{align-items:center;gap:10px;width:150px;height:30px;padding:0 10px;border-radius:0 0 10px 10px;border-top-color:transparent}
+.fm-capsule-docked .fm-c-stat{flex:1;gap:2px}
+.fm-capsule-docked .fm-c-value{font-size:13px;line-height:14px}
+.fm-capsule-docked .fm-c-bar{height:2px}
+.fm-capsule-docked .fm-c-sep{height:14px}
 .fm-panel{pointer-events:auto;box-sizing:border-box;width:300px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:10px 12px 12px;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 78%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,-blur(18px))}
 .fm-panel *{user-select:text;-webkit-user-select:text}
 .fm-grabber{display:none}
