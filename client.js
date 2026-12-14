@@ -143,7 +143,7 @@ window.__ModuleLoader__.load({
 .sm-del:hover{opacity:1;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent)}
 .sm-chevron{flex:none;width:14px;height:14px;color:var(--dsw-alias-label-secondary);opacity:0;transition:opacity .15s,transform .15s}
 .sm-card:hover .sm-chevron{opacity:.7;transform:translateX(2px)}
-@media (pointer:coarse){.sm-del{opacity:.85}.sm-chevron{display:none}}
+@media (pointer:coarse){.sm-del{opacity:1}.sm-chevron{display:none}}
 .sm-empty{border:1.5px dashed var(--dsw-alias-border-l2);border-radius:12px;padding:20px;text-align:center;color:var(--dsw-alias-label-secondary);font-size:13px}
 .sm-empty-sub{font-size:12px;opacity:.72;margin-top:4px}
 .sm-skel{height:58px;border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);animation:sm-pulse 1.4s ease-in-out infinite}
@@ -205,7 +205,37 @@ window.__ModuleLoader__.load({
 .sm-toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:9px 16px;border-radius:12px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.2);z-index:10000;max-width:86vw}
 .sm-dot{width:8px;height:8px;border-radius:50%;flex:none}
 @media (prefers-reduced-motion:reduce){.sm-card,.sm-btn,.sm-chevron{transition:none}.sm-card:hover{transform:none}.sm-skel{animation:none}}
-@media (max-width:768px){.sm-wrap:not(.sm-wrap-fill){padding:18px 14px 44px}.sm-wrap-fill{padding:14px 14px 14px}.sm-head{flex-wrap:wrap}.sm-titles{min-width:0}.sm-actions{width:100%;padding-top:0}.sm-actions .sm-btn{flex:1}.sm-hero{padding:14px}.sm-pre{max-height:48vh}.sm-foot{flex-wrap:wrap}.sm-foot .sm-btn{flex:1}.sm-danger{flex-wrap:wrap}}
+@media (max-width:768px){
+  .sm-wrap:not(.sm-wrap-fill){padding:16px 14px calc(28px + env(safe-area-inset-bottom,0px))}
+  .sm-wrap-fill{padding:12px 12px calc(12px + env(safe-area-inset-bottom,0px))}
+  /* 列表页头：标题独占一行，操作按钮平铺 */
+  .sm-head{flex-wrap:wrap;gap:10px;margin-bottom:14px}
+  .sm-head .sm-titles{flex-basis:100%;order:-1}
+  .sm-actions{width:100%;padding-top:0}
+  .sm-actions .sm-btn{flex:1;justify-content:center}
+  /* 二级页头：返回+标题一行，操作区换行靠右 */
+  .sm-head .sm-head-actions{flex-basis:100%;order:1;justify-content:flex-end;flex-wrap:wrap}
+  .sm-head .sm-head-actions .sm-btn{flex:0 0 auto}
+  .sm-title{font-size:17px;word-break:break-word}
+  /* 触摸目标 ≥44px */
+  .sm-btn{min-height:44px;padding:10px 16px}
+  .sm-back{min-height:44px;padding:10px 14px}
+  .sm-del{min-height:44px;min-width:44px;padding:10px 12px;justify-content:center;opacity:1}
+  .sm-del-text{display:none}
+  .sm-copy{min-height:44px;padding:8px 12px}
+  .sm-card{padding:12px}
+  .sm-card-main{min-width:0}
+  .sm-name{word-break:break-word}
+  .sm-hero{padding:14px}
+  .sm-foot{flex-wrap:wrap;gap:10px}
+  .sm-foot .sm-btn{flex:1;justify-content:center}
+  .sm-textarea-fill{min-height:50vh}
+  .sm-toast{bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+  /* 导入页 */
+  .sm-seg{display:flex;width:100%}
+  .sm-seg-btn{flex:1;min-height:40px;padding:8px 10px}
+  .sm-drop{padding:26px 14px}
+}
 `;
 
     // ── Icons ───────────────────────────────────────────────────
@@ -652,9 +682,9 @@ window.__ModuleLoader__.load({
                         h('div', { className: 'sm-desc' }, s.description || '（无描述）')),
                       h('button', {
                         className: 'sm-del',
-                        title: '删除技能',
+                        title: '删除技能', 'aria-label': '删除技能 ' + s.name,
                         onClick: function (e) { e.stopPropagation(); setPendingDelete({ dir: dir, name: s.name }); },
-                      }, h(IcTrash), '删除'),
+                      }, h(IcTrash), h('span', { className: 'sm-del-text' }, '删除')),
                       h(IcChevron));
                   })));
       }
