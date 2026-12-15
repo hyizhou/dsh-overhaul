@@ -2,7 +2,7 @@
  * Float Monitor —— Host 功能点（原 @local/dsh-float-monitor）。
  *
  * 按 sampleIntervalMs 采样 DSH Host 所在机器的系统资源
- * （CPU、内存、磁盘、网络、负载、开机时长），并通过 DSH web 服务器的
+ * （CPU、内存、磁盘、网络、负载、开机时长、温度传感器），并通过 DSH web 服务器的
  * 匿名路由暴露最新快照与历史环形缓冲：
  *
  *   GET /api/float-monitor/snapshot
@@ -10,7 +10,7 @@
  * Client 半体（client.js）轮询该路由并渲染半透明可拖拽胶囊浮窗。
  */
 
-import { readFile, statfs } from 'node:fs/promises';
+import { readFile, readdir, statfs } from 'node:fs/promises';
 import * as os from 'node:os';
 
 const API_PATH = '/api/float-monitor/snapshot';
@@ -20,6 +20,7 @@ const DEFAULTS = {
   historyPoints: 90,
   showDisk: true,
   showNetwork: true,
+  showTemperature: true,
 };
 
 /** 配置模式（Standard Schema；Cordis 通过 Config['~standard'].validate 解析）。 */
@@ -58,6 +59,11 @@ export const Config = {
         issues.push({ path: ['showNetwork'], message: 'must be a boolean' });
       } else {
         config.showNetwork = src.showNetwork !== false;
+      }
+      if (src.showTemperature !== undefined && typeof src.showTemperature !== 'boolean') {
+        issues.push({ path: ['showTemperature'], message: 'must be a boolean' });
+      } else {
+        config.showTemperature = src.showTemperature !== false;
       }
       return issues.length ? { issues } : { value: config };
     },
@@ -122,9 +128,116 @@ async function netBytes() {
   return { rx, tx };
 }
 
+/** 传感器合理性窗口（°C）：0 读数多来自未启用的输入，一并丢弃。 */
+const TEMP_MIN = -20;
+const TEMP_MAX = 200;
+
+/** 常见芯片名 → 紧凑展示名（读数无 label 时兜底）。 */
+const TEMP_CHIP_NAMES = {
+  coretemp: 'CPU',
+  k10temp: 'CPU',
+  zenpower: 'CPU',
+  nvme: 'NVMe',
+  drivetemp: 'Disk',
+  spd5118: 'DIMM',
+  acpitz: 'ACPI',
+};
+
+/** Read a sysfs file and trim it; missing files yield null. */
+async function readTrim(path) {
+  try {
+    return (await readFile(path, 'utf-8')).trim();
+  } catch {
+    return null;
+  }
+}
+
+/** Normalize one hwmon/thermal reading into a compact sensor record. */
+function tempSensor(chip, label, value) {
+  const l = (label ?? '').trim();
+  let kind = null;
+  if (/coretemp|k10temp|zenpower/i.test(chip)) {
+    if (/^(package|tdie|tctl)/i.test(l)) kind = 'cpu';
+    else if (/^core \d+/i.test(l)) kind = 'cpu_core';
+  } else if (/nvme|drivetemp/i.test(chip)) {
+    kind = 'disk';
+  }
+  let name = l;
+  if (/^package/i.test(name)) name = 'Package';
+  else if (!name || /^(composite|edge)$/i.test(name)) {
+    name = TEMP_CHIP_NAMES[chip.toLowerCase()] ?? (/^iwlwifi/.test(chip) ? 'WiFi' : chip);
+  }
+  return { label: name, value: Math.round(value * 10) / 10, kind };
+}
+
+/**
+ * Read every temperature sensor (°C) from Linux hwmon, falling back to
+ * thermal_zone when no hwmon is exposed (e.g. some containers). Returns
+ * [] on non-Linux or when nothing readable exists.
+ */
+async function readTemps() {
+  if (os.platform() !== 'linux') return [];
+  const sensors = [];
+  let hwmons = [];
+  try {
+    hwmons = await readdir('/sys/class/hwmon');
+  } catch {
+    /* fall through to thermal_zone */
+  }
+  for (const hw of hwmons) {
+    const base = `/sys/class/hwmon/${hw}`;
+    const chip = (await readTrim(`${base}/name`)) ?? hw;
+    let files = [];
+    try {
+      files = await readdir(base);
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      const m = /^temp(\d+)_input$/.exec(f);
+      if (!m) continue;
+      const value = Number((await readTrim(`${base}/${f}`)) ?? NaN) / 1000;
+      if (!Number.isFinite(value) || value <= 0 || value < TEMP_MIN || value > TEMP_MAX) continue;
+      sensors.push(tempSensor(chip, await readTrim(`${base}/temp${m[1]}_label`), value));
+    }
+  }
+  if (!sensors.length) {
+    let zones = [];
+    try {
+      zones = await readdir('/sys/class/thermal');
+    } catch {
+      return [];
+    }
+    for (const z of zones) {
+      if (!/^thermal_zone\d+$/.test(z)) continue;
+      const base = `/sys/class/thermal/${z}`;
+      const chip = (await readTrim(`${base}/type`)) ?? z;
+      const value = Number((await readTrim(`${base}/temp`)) ?? NaN) / 1000;
+      if (!Number.isFinite(value) || value <= 0 || value < TEMP_MIN || value > TEMP_MAX) continue;
+      sensors.push(tempSensor(chip, '', value));
+    }
+  }
+  return sensors;
+}
+
+/** Pick headline CPU/disk readings; per-core temps stay out of the payload. */
+function summarizeTemps(sensors) {
+  const maxOf = (kind) => {
+    const list = sensors.filter((s) => s.kind === kind);
+    return list.length ? Math.max(...list.map((s) => s.value)) : null;
+  };
+  return {
+    cpu: maxOf('cpu') ?? maxOf('cpu_core'),
+    disk: maxOf('disk'),
+    max: Math.max(...sensors.map((s) => s.value)),
+    sensors: sensors.filter((s) => s.kind !== 'cpu_core').slice(0, 6),
+  };
+}
+
 /**
  * 插件入口（子路径插件 @local/dsh-oh/float-monitor）。
- * config 由本行 Config 校验解析：{ sampleIntervalMs, historyPoints, showDisk, showNetwork }
+ * config 由本行 Config 校验解析：
+ * { sampleIntervalMs, historyPoints, showDisk, showNetwork, showTemperature }
  */
 export function apply(ctx, config) {
   let prev = null;
@@ -199,6 +312,10 @@ export function apply(ctx, config) {
         fmtRx: dRx === null ? '—' : `${dRx.toFixed(1)} KB/s`,
         fmtTx: dTx === null ? '—' : `${dTx.toFixed(1)} KB/s`,
       };
+    }
+    if (config.showTemperature) {
+      const temps = await readTemps();
+      sample.temp = temps.length ? summarizeTemps(temps) : null;
     }
     return { sample, cpuTimes: c, netBytes: net };
   };

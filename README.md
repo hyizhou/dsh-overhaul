@@ -45,6 +45,7 @@ Client 侧 UI 会自动跟随：`client.js` 每 5 秒探测各功能点的 Host 
 | `historyPoints` | `90` | 浮窗 CPU 历史曲线保留点数（8–720） |
 | `showDisk` | `true` | 快照是否包含磁盘用量 |
 | `showNetwork` | `true` | 快照是否包含网络吞吐 |
+| `showTemperature` | `true` | 快照是否包含温度采样（Linux hwmon/thermal；无传感器时浮窗自动隐藏温度） |
 
 `dsh-oh-skill-manager` 行：无配置项。
 

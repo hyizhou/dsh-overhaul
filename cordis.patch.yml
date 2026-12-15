@@ -19,6 +19,7 @@
         historyPoints: 90
         showDisk: true
         showNetwork: true
+        showTemperature: true
     - id: dsh-oh-login-hider
       name: '@local/dsh-oh/login-hider'
       config: {}

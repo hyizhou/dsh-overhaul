@@ -865,13 +865,18 @@ window.__ModuleLoader__.load({
     const FM_EXPAND_MS = 240;
     const FM_COLLAPSE_MS = 200;
     const FM_LEAVE_MS = 260; // mobile sheet close safety timeout
-    /** Collapsed capsule (free-floating): two 28px gauges side by side. */
+    /** Collapsed capsule (free-floating): CPU + memory gauges side by side,
+     *  plus a third thermometer ring while the host reports temperatures. */
     const FM_CAPSULE_W = 68;
+    const FM_CAPSULE_W_TEMP = 92; // 3 × 28px gauge + 2 × 4px gap
     const FM_CAPSULE_H = 36;
     /** Docked shapes. Top/bottom edges get a flat strip (gauges in a row);
-     *  left/right edges get a slim strip (gauges stacked). */
-    const FM_DOCK_H_STRIP = { w: 68, h: 34 }; // top / bottom
-    const FM_DOCK_V_STRIP = { w: 36, h: 68 }; // left / right
+     *  left/right edges get a slim strip (gauges stacked). Same temp growth. */
+    const FM_DOCK_H = 34; // strip height, top / bottom
+    const FM_DOCK_V_W = 36; // strip width, left / right
+    /** Whether the host currently reports temperatures; fmCapsuleSize grows
+     *  every capsule shape by one ring in that case. Single-instance UI. */
+    let fmHasTemp = false;
     /** Snap zone: dropping the capsule within this distance of an edge
      *  docks it to that edge (nearest edge wins at corners). */
     const FM_DOCK_DIST = 24;
@@ -883,6 +888,7 @@ window.__ModuleLoader__.load({
       memory: '内存',
       disk: '磁盘',
       network: '网络',
+      temperature: '温度',
       load: '负载',
       uptime: '开机时长',
       host: '主机',
@@ -901,6 +907,7 @@ window.__ModuleLoader__.load({
       memory: 'Memory',
       disk: 'Disk',
       network: 'Network',
+      temperature: 'Temp',
       load: 'Load',
       uptime: 'Uptime',
       host: 'Host',
@@ -930,6 +937,23 @@ window.__ModuleLoader__.load({
       if (kbps === null || kbps === undefined || !Number.isFinite(kbps)) return '—';
       if (kbps >= 1024) return `${(kbps / 1024).toFixed(1)} MB/s`;
       return `${kbps.toFixed(0)} KB/s`;
+    }
+
+    /** °C → "45.0 °C"; unknown → "—". */
+    function fmFmtTemp(v) {
+      return Number.isFinite(v) ? `${v.toFixed(1)} °C` : '—';
+    }
+
+    /** Map a temperature onto the 0–100 gauge arc (20 °C … 100 °C). */
+    function fmTempPct(v) {
+      return Number.isFinite(v) ? ((v - 20) / 80) * 100 : NaN;
+    }
+
+    /** Compact sensor list, e.g. "NVMe 44° · DIMM 41° · WiFi 41°". */
+    function fmTempDetail(s) {
+      return (s?.sensors ?? [])
+        .map((x) => `${x.label} ${Math.round(x.value)}°`)
+        .join(' · ') || '—';
     }
 
     /** Restored position: { x, y, dock: null | 'top' }. */
@@ -978,9 +1002,10 @@ window.__ModuleLoader__.load({
 
     /** Box size of the capsule in its current mode (docked edge or free). */
     function fmCapsuleSize(dock) {
-      if (dock === 'top' || dock === 'bottom') return FM_DOCK_H_STRIP;
-      if (dock === 'left' || dock === 'right') return FM_DOCK_V_STRIP;
-      return { w: FM_CAPSULE_W, h: FM_CAPSULE_H };
+      const w = fmHasTemp ? FM_CAPSULE_W_TEMP : FM_CAPSULE_W;
+      if (dock === 'top' || dock === 'bottom') return { w, h: FM_DOCK_H };
+      if (dock === 'left' || dock === 'right') return { w: FM_DOCK_V_W, h: w };
+      return { w, h: FM_CAPSULE_H };
     }
 
     function fmPrefersReducedMotion() {
@@ -1198,21 +1223,25 @@ window.__ModuleLoader__.load({
       h('rect', { x: '2', y: '7', width: '20', height: '10', rx: '2' }),
       h('path', { d: 'M6 17v3M10 17v3M14 17v3M18 17v3M6 10v4M10 10v4M14 10v4M18 10v4' }),
     );
+    const FmIcTemp = () => h('svg', { viewBox: '0 0 24 24', width: '11', height: '11', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true },
+      h('path', { d: 'M14 14.76V5a2 2 0 0 0-4 0v9.76a4 4 0 1 0 4 0z' }),
+    );
 
     /**
      * One ring gauge: an icon in the centre identifies the metric, the arc
      * shows usage. No digits — the exact number lives in the tooltip and in
      * the expanded panel. The arc animates smoothly as samples arrive.
      */
-    function FmGauge({ kind, pct, label }) {
+    function FmGauge({ kind, pct, label, text }) {
       const R = 11;
       const C = 2 * Math.PI * R;
       const v = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
       const unknown = !Number.isFinite(pct);
+      const shown = text ?? (Number.isFinite(pct) ? `${Math.round(pct)}%` : '—');
       return h('span', {
         className: `fm-gauge fm-gauge-${kind}`,
-        title: Number.isFinite(pct) ? `${label} ${Math.round(pct)}%` : `${label} —`,
-        'aria-label': `${label} ${Number.isFinite(pct) ? Math.round(pct) + '%' : '未知'}`,
+        title: `${label} ${shown}`,
+        'aria-label': `${label} ${shown}`,
         role: 'img',
       },
         h('svg', { viewBox: '0 0 28 28', width: '28', height: '28', 'aria-hidden': true },
@@ -1227,7 +1256,7 @@ window.__ModuleLoader__.load({
             transform: 'rotate(-90 14 14)',
             className: 'fm-gauge-arc',
           })),
-        kind === 'cpu' ? h(FmIcCpu) : h(FmIcMem),
+        kind === 'cpu' ? h(FmIcCpu) : kind === 'temp' ? h(FmIcTemp) : h(FmIcMem),
       );
     }
 
@@ -1273,6 +1302,15 @@ window.__ModuleLoader__.load({
                   `${t('netDown')} ${fmFmtKbps(s.net.rxKbps)} · ${t('netUp')} ${fmFmtKbps(s.net.txKbps)}`),
               )
               : null,
+            // Status block: plain readings without bars. Temperature belongs
+            // with the other live readouts (right after network), not between
+            // the usage bars above; the full sensor list lives in the tooltip.
+            s.temp
+              ? h('div', { className: 'fm-row fm-row-inline' },
+                  h('span', { className: 'fm-row-label' }, t('temperature')),
+                  h('span', { className: 'fm-row-value', title: fmTempDetail(s.temp) }, fmFmtTemp(s.temp.cpu ?? s.temp.max)),
+                )
+              : null,
             h('div', { className: 'fm-row fm-row-inline' },
               h('span', { className: 'fm-row-label' }, t('load')),
               h('span', { className: 'fm-row-value', title: t('loadAria') },
@@ -1295,6 +1333,11 @@ window.__ModuleLoader__.load({
       const t = props.t;
       const [sample, setSample] = useState(null);
       const [history, setHistory] = useState([]);
+      // Derived sample values. Declared before every effect below: the
+      // clamp effect's deps array reads `hasTemp` during render.
+      const hasTemp = !!(sample?.temp);
+      const tempC = sample?.temp ? (sample.temp.cpu ?? sample.temp.max) : null;
+      fmHasTemp = hasTemp;
       // User intent: expanded vs collapsed.
       const [expanded, setExpanded] = useState(false);
       // Desktop single-window morph state machine:
@@ -1355,7 +1398,8 @@ window.__ModuleLoader__.load({
                   return { x: o.x, y: o.y, dock: p.dock };
                 })()
               : (() => {
-                  const c = fmClampBox(p.x, p.y, FM_CAPSULE_W, FM_CAPSULE_H);
+                  const size = fmCapsuleSize(null);
+                  const c = fmClampBox(p.x, p.y, size.w, size.h);
                   return { x: c.x, y: c.y, dock: null };
                 })();
             latestPos = next;
@@ -1421,8 +1465,9 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
-      // Clamp a position restored from localStorage once on mount: the
-      // window may have been resized since the position was saved.
+      // Clamp a position restored from localStorage (on mount, and whenever
+      // the temperature gauge appears/disappears and reshapes the capsule):
+      // the window may have been resized since the position was saved.
       useEffect(() => {
         setPos((p) => {
           if (!p) return p;
@@ -1432,7 +1477,7 @@ window.__ModuleLoader__.load({
             : (() => { const c = fmClampBox(p.x, p.y, size.w, size.h); return { x: c.x, y: c.y, dock: null }; })();
           return next.x === p.x && next.y === p.y && next.dock === p.dock ? p : next;
         });
-      }, []);
+      }, [hasTemp]);
 
       // Escape collapses an expanded panel.
       useEffect(() => {
@@ -1468,13 +1513,14 @@ window.__ModuleLoader__.load({
           h = Math.round(shellRect.height);
         }
         if (isCapsule) {
+          const size = fmCapsuleSize(null);
           const wasDocked = e.currentTarget.classList?.contains('fm-shell-docked');
           if (wasDocked) {
-            offX = Math.min(FM_CAPSULE_W - 12, Math.max(12, (offX / Math.max(1, rect.width)) * FM_CAPSULE_W));
-            offY = Math.min(FM_CAPSULE_H - 12, Math.max(12, (offY / Math.max(1, rect.height)) * FM_CAPSULE_H));
+            offX = Math.min(size.w - 12, Math.max(12, (offX / Math.max(1, rect.width)) * size.w));
+            offY = Math.min(size.h - 12, Math.max(12, (offY / Math.max(1, rect.height)) * size.h));
           }
-          w = FM_CAPSULE_W;
-          h = FM_CAPSULE_H;
+          w = size.w;
+          h = size.h;
         }
         drag.current = {
           id: e.pointerId,
@@ -1842,6 +1888,14 @@ window.__ModuleLoader__.load({
             ? h('div', { className: capsuleLayerClasses, 'aria-hidden': phase !== 'collapsed' },
                 h(FmGauge, { kind: 'cpu', pct: cpu, label: t('cpu') }),
                 h(FmGauge, { kind: 'mem', pct: mem, label: t('memory') }),
+                hasTemp
+                  ? h(FmGauge, {
+                      kind: 'temp',
+                      pct: fmTempPct(tempC),
+                      label: t('temperature'),
+                      text: Number.isFinite(tempC) ? `${tempC.toFixed(1)}°C` : '—',
+                    })
+                  : null,
               )
             : null,
           showPanelLayer

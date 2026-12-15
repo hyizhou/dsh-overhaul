@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Float Monitor",
-    "description": "Semi-transparent draggable capsule floating window showing the DSH host machine's live system resources (CPU, memory, disk, network, load); tap to expand, mobile-friendly."
+    "description": "Semi-transparent draggable capsule floating window showing the DSH host machine's live system resources (CPU, memory, disk, network, load, temperatures); tap to expand, mobile-friendly."
   }
 }

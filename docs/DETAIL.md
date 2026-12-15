@@ -18,10 +18,10 @@
 
 在 Web 界面上叠加一个半透明胶囊浮窗，实时展示 DSH Host 所在机器的系统资源。
 
-- 收起态：CPU / 内存迷你环形仪表胶囊；点击从胶囊原地平滑展开为详情卡片（磁盘、网络、负载、开机时长、主机信息、CPU 历史曲线），收起时折回原位
+- 收起态：CPU / 内存迷你环形仪表胶囊（Host 报告温度传感器时追加第三个温度环，20–100 °C 映射弧长）；点击从胶囊原地平滑展开为详情卡片（CPU 温度与各传感器、磁盘、网络、负载、开机时长、主机信息、CPU 历史曲线），收起时折回原位
 - 收起态与展开态共享同一窗口与位置记忆（localStorage），支持四边贴边吸附；窄屏自动变为底部抽屉（点击外部关闭）
 - Host 按配置间隔采样；Client 轮询 `GET /api/float-monitor/snapshot`（匿名路由），页面隐藏时暂停轮询
-- 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showDisk`（默认 true）、`showNetwork`（默认 true）
+- 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showDisk`（默认 true）、`showNetwork`（默认 true）、`showTemperature`（默认 true，Linux 经 `/sys/class/hwmon` 采样、退化 `/sys/class/thermal`；无传感器时浮窗自动隐藏温度）
 
 ### 3. 隐藏登录入口（组件行 `dsh-oh-login-hider`）
 
