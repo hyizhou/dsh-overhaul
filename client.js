@@ -1922,8 +1922,8 @@ window.__ModuleLoader__.load({
     const FM_CSS = `
 .fmon-root{position:fixed;z-index:30;width:0;height:0;pointer-events:none;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
 /* ── Unified floating window shell (capsule ↔ expanded card) ───── */
-.fmon-shell{position:fixed;z-index:30;pointer-events:auto;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l2);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.fmon-shell-collapsed{cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 42%, transparent);box-shadow:var(--dsw-elevation-panel);transition:box-shadow .15s}
+.fmon-shell{position:fixed;z-index:30;pointer-events:auto;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.fmon-shell-collapsed{cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 28%, transparent);box-shadow:var(--dsw-elevation-panel);transition:box-shadow .15s}
 .fmon-shell-collapsed:hover{box-shadow:var(--dsw-elevation-prominent)}
 .fmon-shell-collapsed:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 /* 18px on 36px height is an identical pill to 999px, and interpolates cleanly to 16px. */
@@ -1933,7 +1933,7 @@ window.__ModuleLoader__.load({
 .fmon-dock-bottom{border-radius:10px 10px 0 0;border-bottom-color:transparent}
 .fmon-dock-left{border-radius:0 10px 10px 0;border-left-color:transparent}
 .fmon-dock-right{border-radius:10px 0 0 10px;border-right-color:transparent}
-.fmon-shell-panel{border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 58%, transparent);box-shadow:var(--dsw-elevation-prominent)}
+.fmon-shell-panel{border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 40%, transparent);box-shadow:var(--dsw-elevation-prominent)}
 .fmon-shell-open{height:auto;overflow-x:hidden;overflow-y:auto}
 .fmon-shell-morph-clip{overflow:hidden}
 .fmon-shell-no-pointer{pointer-events:none}
@@ -1981,7 +1981,7 @@ window.__ModuleLoader__.load({
 .fmon-row-host{white-space:normal;word-break:break-word;text-align:right}
 .fmon-empty{font-size:12px;color:var(--dsw-alias-label-tertiary);padding:12px 0;text-align:center}
 /* Mobile bottom sheet + backdrop */
-.fmon-panel-sheet{pointer-events:auto;box-sizing:border-box;position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 58%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:31;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}
+.fmon-panel-sheet{pointer-events:auto;box-sizing:border-box;position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 40%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:31;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}
 .fmon-panel-sheet.fmon-panel-entering,.fmon-panel-sheet.fmon-panel-leaving{transform:translateY(24px);opacity:0}
 .fmon-panel-sheet.fmon-panel-leaving{pointer-events:none;transition-duration:.16s}
 .fmon-panel-sheet.fmon-panel-entered{transform:none;opacity:1}
