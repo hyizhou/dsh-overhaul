@@ -1,6 +1,6 @@
-# dsh_oh 工具箱
+# dsh-oh
 
-`@local/dsh-oh` 是一个单插件多功能点的 DeepSeek Harness（DSH）增强工具箱。原 `skill-manager`、`dsh-float-monitor`、`girlfriend-preset` 三个独立插件已合并为本插件内的三个功能点，**每个功能点是一个独立组件**，在插件详情页「包含的组件」中各占一行、拥有各自的开关、图标与配置。
+`@local/dsh-oh` 是一个单插件多功能点的 DeepSeek Harness（DSH）增强工具箱。原 `skill-manager`、`dsh-float-monitor` 两个独立插件已合并为本插件内的功能点，**每个功能点是一个独立组件**，在插件详情页「包含的组件」中各占一行、拥有各自的开关、图标与配置。
 
 ## 组件（功能点）
 
@@ -23,15 +23,7 @@
 - Host 按配置间隔采样；Client 轮询 `GET /api/float-monitor/snapshot`（匿名路由），页面隐藏时暂停轮询
 - 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showDisk`（默认 true）、`showNetwork`（默认 true）
 
-### 3. Girlfriend 纯聊天预设（组件行 `dsh-oh-girlfriend`）
-
-通过 `agentPresets` 服务程序化注册的 Agent 预设：以温柔女朋友的口吻陪对方纯聊天。
-
-- `@local/dsh-oh/girlfriend-restrict`：屏蔽 MCP 加载器工具（`deny` 配置，默认 `mcp__webSearch__load_tools` / `mcp__webReader__load_tools`），断掉整条 MCP 工具链
-- `@deepseek-ai/dsh-persona`：注入女朋友人格前缀（`complete: true`，不带运行时上下文）
-- 组件关闭或卸载时自动注销预设
-
-### 4. 隐藏登录入口（组件行 `dsh-oh-login-hider`）
+### 3. 隐藏登录入口（组件行 `dsh-oh-login-hider`）
 
 以**对称开关代理**的方式隐藏/恢复侧栏底部「更多」菜单里的「登录」项：
 
@@ -47,32 +39,53 @@
 - **冷启动对账**：容器重启或安装后首次激活时，把账号插件组收敛到与组件开关一致的状态
 - 其它依赖已核对：聊天主界面不依赖它；朗读 / 语音输入对它的 `accountSignIn` 是可选注入，缺失即跳过、不报错
 
+### 4. 消息编辑与重试（组件行 `dsh-oh-message-retry`）
+
+在聊天主界面的**上一轮**用户消息操作行增加「编辑」、**上一轮**助手回复操作行增加「重试」，可修改后重发或重新生成回答；消息发送/生成进行中两个按钮均禁用。
+
+**实现原理（Fork 分支式）**：DSH 会话是只追加的事件日志，已提交的消息不可修改或删除。「编辑」与「重试」都通过 `forkSession(atSeq = 目标用户消息 seq − 1)` 从该用户消息之前派生出一个**子会话**，在子会话中 `prompt(新文本)`，再 `openSession(子会话)` 跳转过去。需要注意：
+
+- **每次编辑 / 重试都会产生一个新会话**（与内置「分支」按钮的行为一致），原会话完整保留，不会被改动或删除；
+- **重试是「无痕重生成」**：子会话里模型看不到旧的助手回复，相当于从未问过、重新回答一次。这与内置的「空草稿提交 = 原生续跑重试」（保留旧回复、在原会话里再生成一次）是两种不同的语义；
+
+**边界与限制**：
+
+- 若目标用户消息就是会话的第一条消息（没有更早的 seq 可派生），改为新建一个空会话再提交；
+- **附件 / 图片不随分支携带**：编辑重发只发送纯文本；
+- 编辑器只取消息中的文本段，富文本 / 工具调用块不进入编辑框；
+- 若「停止」发生在本轮首条助手消息落盘之前，宿主不会为该合成节点派发 `assistant-actions` slot，此时没有「重试」按钮（框架限制）；
+- 最后一轮若有 steer（中途追加指令）消息，「编辑」按钮不显示（避免分支时静默丢弃 steer）；「重试」仍可用，会从该轮原始提问重新生成。
+
+- 配置：`enableEdit`（bool，默认 true）、`enableRetry`（bool，默认 true）
+- Client slot：`dsh-oh-message-retry-edit`（用户消息「编辑」按钮）、`dsh-oh-message-retry-retry`（助手回复「重试」按钮）；locale 命名空间 `message-retry`（`ctx.locale.bind`），UI 词典内联于 client.js；`features/message-retry/locale/*.json` 仅含组件 meta
+
 ## 开关方式
 
 - **插件详情页**：「包含的组件」按行开关（推荐）。
-- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-oh-skill-manager` / `include:dsh-oh-float-monitor` / `include:dsh-oh-girlfriend` / `include:dsh-oh-login-hider`）+ `enabled`。
+- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-oh-skill-manager` / `include:dsh-oh-float-monitor` / `include:dsh-oh-login-hider`）+ `enabled`。
 - **用户补丁层**：覆盖对应行的 `disabled` 或 `config`。
 
-Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Girlfriend 预设与 Login Hider 均为纯 Host 侧功能，无需 Client 探测）。
+Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/message-retry/config`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测）。
 
 ## 数据通道
 
 - `/skill-manager/*` → 技能管理路由（登录态）
 - `GET /api/float-monitor/snapshot` → 最新快照 + 历史环形缓冲（匿名路由，供浮窗轮询）
+- `GET /api/message-retry/config` → `{ enableEdit, enableRetry }`（匿名路由，HEAD 探测用）
 
 ## 目录结构
 
 ```
 dsh_oh/                      ← 本目录即插件包 @local/dsh-oh
 ├── package.json             ← 包清单（每个功能点一个子路径插件 + locale + icon）
-├── cordis.patch.yml         ← 四行组件 + 各自默认配置
+├── cordis.patch.yml         ← 三行组件 + 各自默认配置
 ├── index.js                 ← 包根占位（功能全部在子路径插件中）
 ├── client.js                ← Client 入口：功能 UI + 组件存活探测
 ├── features/
 │   ├── skill-manager/       ← host.js + locale/ + icon.svg
 │   ├── float-monitor/       ← host.js + locale/ + icon.svg
-│   ├── girlfriend/          ← preset.js + restrict.js + locale/ + icon.svg
-│   └── login-hider/         ← host.js + sync.js + locale/ + icon.svg
+│   ├── login-hider/         ← host.js + sync.js + locale/ + icon.svg
+│   └── message-retry/       ← host.js（仅配置路由，UI 在 client.js）+ locale/ + icon.svg
 ├── locale/                  ← 包级标题 / 描述 / 详情页指针
 ├── docs/DETAIL.md           ← 插件详情页文档
 └── scripts/validate.js      ← 安装前校验脚本

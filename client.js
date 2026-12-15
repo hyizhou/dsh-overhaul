@@ -1,5 +1,5 @@
 /**
- * dsh_oh — Client half（合并自 @local/skill-manager 与 @local/dsh-float-monitor）。
+ * dsh-oh — Client half（合并自 @local/skill-manager 与 @local/dsh-float-monitor）。
  *
  * 每个功能点是独立的 Loader 行（可在插件详情页「包含的组件」里单独开关）。
  * 宿主限制：一个包只能有一个 client 入口，所以三个功能的 UI 共用本文件；
@@ -9,8 +9,8 @@
  * Client 周期期探测各功能点的 Host 路由是否存活：
  *   - /skill-manager/list            存活 → 挂载侧栏“技能”面板图标 + 主栏管理面板
  *   - /api/float-monitor/snapshot    存活 → 挂载 shell.overlay 半透明资源胶囊浮窗
- * （Girlfriend 预设与 Login Hider 均为纯 Host 侧功能点，无需 Client 探测——
- *   Login Hider 的宿主插件翻转由包根 index.js 挂载的 features/login-hider/sync.js
+ * （Login Hider 为纯 Host 侧功能点，无需 Client 探测——
+ *   它的宿主插件翻转由包根 index.js 挂载的 features/login-hider/sync.js
  *   监听 plugin-manager/operation 完成，不再依赖浏览器页面）
  * 组件开关翻转（路由出现/消失）后，页面会在数秒内自动挂载/卸载对应 UI。
  */
@@ -1972,6 +1972,521 @@ window.__ModuleLoader__.load({
       register: registerFloatMonitorUI,
     };
     }), // ← floatMonitor
+
+    // ══════════════════════════════════════════════════════════════
+    // Section 3: Message Retry UI（消息编辑与重试，Fork 分支式）
+    // ================================================================
+
+    messageRetry: defineFeature('messageRetry', function () {
+    const MR_API = '/api/message-retry/config';
+    const NS = 'message-retry';
+
+    const mrZh = {
+      edit: '编辑',
+      retry: '重试',
+      confirm: '发送',
+      cancel: '取消',
+      editTitle: '编辑并重新发送',
+      retryTitle: '重新生成上一轮回复',
+      runningHint: '生成中不可用',
+      failed: '操作失败，请重试',
+    };
+    const mrEn = {
+      edit: 'Edit',
+      retry: 'Retry',
+      confirm: 'Send',
+      cancel: 'Cancel',
+      editTitle: 'Edit and resend',
+      retryTitle: 'Regenerate the last reply',
+      runningHint: 'Not available while generating',
+      failed: 'Action failed, please retry',
+    };
+
+    // ── 快照选择辅助：从 Chat 节点表里读消息 ────────────────────
+
+    /** 该用户消息的纯文本（只取文本段；附件/图片段不随分支携带）。 */
+    function mrTextOf(content) {
+      if (!Array.isArray(content)) return '';
+      return content
+        .filter(function (b) { return b && (b.type === 'text' || b.kind === 'text') && typeof b.text === 'string'; })
+        .map(function (b) { return b.text; })
+        .join('\n');
+    }
+
+    /** 按 messageId 找持久用户消息节点（{kind:'user', data:{messageId, seq, content}}）。 */
+    function mrFindUserNode(snapshot, messageId) {
+      const values = snapshot.nodes.values();
+      for (let i = 0; i < values.length; i++) {
+        const node = values[i];
+        if (node && node.kind === 'user' && node.data && node.data.messageId === messageId) return node;
+      }
+      return null;
+    }
+
+    /** 当前（已加载窗口内）最后一条用户消息的 seq；无则 null。 */
+    function mrLastUserSeq(snapshot) {
+      let best = null;
+      const values = snapshot.nodes.values();
+      for (let i = 0; i < values.length; i++) {
+        const node = values[i];
+        if (node && node.kind === 'user' && node.data && typeof node.data.seq === 'number') {
+          if (best === null || node.data.seq > best) best = node.data.seq;
+        }
+      }
+      return best;
+    }
+
+    /** 持久化、已完成的助手消息节点（data.finalNode 带 messageId/seq）中的最后一条 seq。 */
+    function mrLastAssistantSeq(snapshot) {
+      let best = null;
+      const values = snapshot.nodes.values();
+      for (let i = 0; i < values.length; i++) {
+        const node = values[i];
+        if (node && node.kind === 'assistant-step' && node.data && node.data.finalNode
+          && typeof node.data.finalNode.seq === 'number') {
+          if (best === null || node.data.finalNode.seq > best) best = node.data.finalNode.seq;
+        }
+      }
+      return best;
+    }
+
+    /** lastUserSeq 之后是否存在 steering（中途 steer 追加指令）节点。 */
+    function mrHasSteeringAfter(snapshot, seq) {
+      const values = snapshot.nodes.values();
+      for (let i = 0; i < values.length; i++) {
+        const node = values[i];
+        if (node && node.kind === 'steering' && node.data
+          && typeof node.data.seq === 'number' && node.data.seq > seq) return true;
+      }
+      return false;
+    }
+
+    /** 按 messageId 找完成的助手消息节点。 */
+    function mrFindAssistantNode(snapshot, messageId) {
+      const values = snapshot.nodes.values();
+      for (let i = 0; i < values.length; i++) {
+        const node = values[i];
+        if (node && node.kind === 'assistant-step' && node.data && node.data.finalNode
+          && node.data.finalNode.messageId === messageId) return node;
+      }
+      return null;
+    }
+
+    /** 该助手消息之前、seq 最大（即同轮触发）的那条用户消息节点。 */
+    function mrUserBefore(snapshot, assistantSeq) {
+      let best = null;
+      const values = snapshot.nodes.values();
+      for (let i = 0; i < values.length; i++) {
+        const node = values[i];
+        if (node && node.kind === 'user' && node.data && typeof node.data.seq === 'number'
+          && node.data.seq < assistantSeq) {
+          if (best === null || node.data.seq > best.data.seq) best = node;
+        }
+      }
+      return best;
+    }
+
+    // ── 核心流程：从该用户消息之前 fork 出子会话并重发 ───────────
+
+    /**
+     * 在保留的会话绑定上发送 prompt（mode='queue'，与内置发送一致；
+     * 不传空数组——空数组是原生 retry 续跑语义）。
+     * fork 完成后子会话尚未被主视图打开，因此用 sessions.using 独立
+     * 保留一次绑定，等初始 open 完成后再 prompt。
+     */
+    function mrPromptOn(svc, id, text) {
+      const run = async function (ref) {
+        await ref.ready;
+        const result = await ref.binding.session.prompt([{ type: 'text', text: text }], 'queue');
+        if (result && result.ok === false) {
+          throw new Error((result.error && (result.error.message || result.error.code)) || 'prompt rejected');
+        }
+      };
+      if (typeof svc.sessions.using === 'function') {
+        return svc.sessions.using(id, { source: 'controllerOperation' }, run);
+      }
+      const ref = svc.sessions.retain(id, { source: 'controllerOperation' });
+      return run(ref).finally(function () { ref.release(); });
+    }
+
+    /**
+     * Fork 分支式重发：atSeq 为包含式边界，故取 userMsgSeq - 1，
+     * 把该用户消息之前的事件前缀复制为子会话，再在子会话上发新文本。
+     * userMsgSeq === 0（该用户消息是会话第一条事件）时无前缀可 fork
+     * （fork 边界要求真实存在的非负 seq），退路为新建会话（会复用
+     * 可复用的空白会话）后 prompt。
+     * 错误一律向上抛给调用方展示。
+     */
+    async function mrResendFromBefore(svc, sessionId, userMsgSeq, text) {
+      if (!svc || !svc.uiWorkspace || !svc.sessions) throw new Error('message-retry services unavailable');
+      if (typeof text !== 'string' || text.trim() === '') throw new Error('message-retry: empty text');
+      if (userMsgSeq > 0) {
+        const childId = await svc.uiWorkspace.forkSession(sessionId, undefined, { atSeq: userMsgSeq - 1 });
+        await mrPromptOn(svc, childId, text);
+        svc.uiWorkspace.openSession(childId);
+        return childId;
+      }
+      // 首条消息边界：新建会话时继承当前会话所属 workspace（与宿主
+      // navigation.ts 的 session→workspace 反查一致），避免落到默认 workspace。
+      let workspaceId;
+      try {
+        const items = svc.workspaces && svc.workspaces.list ? svc.workspaces.list.getSnapshot().items : [];
+        for (let i = 0; i < items.length; i++) {
+          if (items[i] && Array.isArray(items[i].sessionIds) && items[i].sessionIds.indexOf(sessionId) >= 0) {
+            workspaceId = items[i].workspaceId;
+            break;
+          }
+        }
+      } catch (error) { /* 反查失败则交由宿主默认行为 */ }
+      const newId = await svc.sessions.create(workspaceId ? { workspaceId: workspaceId } : undefined);
+      await mrPromptOn(svc, newId, text);
+      svc.uiWorkspace.openSession(newId);
+      return newId;
+    }
+
+    // ── 样式（一次性注入，主题 token 与 IconActions 对齐）────────
+
+    const MR_CSS = `
+.mr-action{display:inline-flex;align-items:center;justify-content:center;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.mr-action svg{width:calc(15px + var(--dsh-content-font-delta,0px));height:calc(15px + var(--dsh-content-font-delta,0px))}
+@media (hover:hover){.mr-action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}}
+.mr-action:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.mr-action[data-unavailable]{cursor:default;opacity:.4}
+.mr-failed{font-size:11px;color:var(--dsw-alias-state-error-primary);white-space:nowrap;margin-left:2px}
+.mr-editor{position:fixed;z-index:60;box-sizing:border-box;width:min(520px,90vw);display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:var(--dsw-radius-lg,12px);background:var(--dsw-alias-bg-base);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent,0 8px 24px rgba(0,0,0,.18))}
+.mr-editor-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.mr-editor textarea{box-sizing:border-box;width:100%;min-height:72px;max-height:220px;resize:vertical;padding:8px;border-radius:var(--dsw-radius-sm,6px);border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:1.5}
+.mr-editor textarea:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
+.mr-editor-actions{display:flex;justify-content:flex-end;gap:8px}
+.mr-btn{padding:4px 12px;border-radius:var(--dsw-radius-sm,6px);border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
+.mr-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.mr-btn-solid{border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-on-brand,#fff)}
+.mr-btn:disabled{opacity:.5;cursor:default}
+.mr-editor-error{font-size:11px;color:var(--dsw-alias-state-error-primary)}
+`;
+
+    /** 注入一次样式；返回清理函数。 */
+    function mrInjectStyle() {
+      const el = document.createElement('style');
+      el.setAttribute('data-dsh-oh', 'message-retry');
+      el.textContent = MR_CSS;
+      document.head.appendChild(el);
+      return function () { el.remove(); };
+    }
+
+    // ── 「编辑」按钮（仅最后一条用户消息渲染）────────────────────
+
+    function MrEditButton(props) {
+      const messageId = props.messageId;
+      const useChat = props.useChat;
+      const useInput = props.useInput;
+      const useSession = props.useSession;
+      const t = props.t;
+      const resend = props.resend;
+
+      const seq = useChat(useCallback(function (s) {
+        const node = mrFindUserNode(s, messageId);
+        return node ? node.data.seq : null;
+      }, [messageId]));
+      const lastSeq = useChat(useCallback(function (s) {
+        const last = mrLastUserSeq(s);
+        // 最后一轮若有 steer（中途追加指令）消息，不渲染「编辑」：
+        // 分支 fork 会静默丢掉 steer，「重试」不受影响。
+        return last === null ? { last: null, steered: false } : { last: last, steered: mrHasSteeringAfter(s, last) };
+      }, []));
+      const text = useChat(useCallback(function (s) {
+        const node = mrFindUserNode(s, messageId);
+        return node ? mrTextOf(node.data.content) : '';
+      }, [messageId]));
+      const phase = useInput ? useInput(function (s) { return s.phase; }) : 'plain';
+      const running = useSession ? useSession(function (s) { return s.running; }) : false;
+
+      const [open, setOpen] = useState(false);
+      const [draft, setDraft] = useState('');
+      const [anchor, setAnchor] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [failed, setFailed] = useState(false);
+      const taRef = useRef(null);
+      const btnRef = useRef(null);
+
+      const unavailable = running || phase !== 'plain';
+
+      useEffect(function () {
+        if (open && taRef.current) taRef.current.focus();
+      }, [open]);
+
+      // 只在「当前会话最后一条用户消息」上渲染。
+      if (seq === null || seq !== lastSeq.last || lastSeq.steered || text === '') return null;
+
+      const openEditor = function () {
+        const rect = btnRef.current ? btnRef.current.getBoundingClientRect() : null;
+        setAnchor(rect ? { top: rect.bottom + 6, left: rect.left } : null);
+        setDraft(text);
+        setFailed(false);
+        setOpen(true);
+      };
+      const close = function () { setOpen(false); setAnchor(null); };
+
+      const submit = function () {
+        if (busy) return;
+        const next = draft;
+        if (next.trim() === '') return;
+        setBusy(true);
+        setFailed(false);
+        resend(seq, next).then(function () {
+          close();
+        }).catch(function (error) {
+          console.error('[dsh-oh] message-retry 编辑重发失败:', error);
+          setBusy(false);
+          setFailed(true);
+        });
+      };
+
+      const onKeyDown = function (e) {
+        // IME 组合输入（中文/日文选字）期间的 Enter/Esc 不触发提交/取消。
+        if (e.nativeEvent && (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)) return;
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+        else if (e.key === 'Escape') { e.preventDefault(); close(); }
+      };
+
+      const style = anchor
+        ? { top: Math.min(anchor.top, (window.innerHeight || 800) - 180), left: Math.max(8, Math.min(anchor.left, (window.innerWidth || 1200) - 540)) }
+        : { top: 120, left: 120 };
+
+      return h(React.Fragment, null,
+        h('span', { title: unavailable ? t('runningHint') : t('editTitle') },
+          h('button', {
+            type: 'button',
+            ref: btnRef,
+            className: 'mr-action',
+            'aria-label': t('edit'),
+            'data-unavailable': unavailable || undefined,
+            disabled: unavailable,
+            onClick: unavailable ? undefined : openEditor,
+          },
+            // 铅笔图标
+            h('svg', { viewBox: '0 0 24 24', fill: 'none', style: { display: 'block' } },
+              h('path', {
+                d: 'M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z',
+                stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linejoin': 'round',
+              }),
+              h('path', { d: 'M13.5 6.5l3 3', stroke: 'currentColor', 'stroke-width': '1.6' })),
+          )),
+        open
+          ? h('div', { className: 'mr-editor', style: style, onClick: function (e) { e.stopPropagation(); } },
+              h('div', { className: 'mr-editor-title' }, t('editTitle')),
+              h('textarea', {
+                ref: taRef,
+                value: draft,
+                onChange: function (e) { setDraft(e.target.value); },
+                onKeyDown: onKeyDown,
+                spellCheck: false,
+              }),
+              failed ? h('div', { className: 'mr-editor-error' }, t('failed')) : null,
+              h('div', { className: 'mr-editor-actions' },
+                h('button', { type: 'button', className: 'mr-btn', onClick: close }, t('cancel')),
+                h('button', { type: 'button', className: 'mr-btn mr-btn-solid', disabled: busy, onClick: submit }, t('confirm'))))
+          : null,
+      );
+    }
+
+    // ── 「重试」按钮（仅最后一轮最后一条完成的助手消息渲染）──────
+
+    function MrRetryButton(props) {
+      const messageId = props.messageId;
+      const useChat = props.useChat;
+      const useSession = props.useSession;
+      const t = props.t;
+      const resend = props.resend;
+
+      const info = useChat(useCallback(function (s) {
+        const node = mrFindAssistantNode(s, messageId);
+        if (!node) return { mine: null, last: mrLastAssistantSeq(s), userSeq: null, userText: '' };
+        const mine = node.data.finalNode.seq;
+        const user = mrUserBefore(s, mine);
+        return {
+          mine: mine,
+          last: mrLastAssistantSeq(s),
+          userSeq: user ? user.data.seq : null,
+          userText: user ? mrTextOf(user.data.content) : '',
+        };
+      }, [messageId]));
+      const running = useSession ? useSession(function (s) { return s.running; }) : false;
+
+      const [busy, setBusy] = useState(false);
+      const [failed, setFailed] = useState(false);
+      const failTimer = useRef(null);
+      useEffect(function () {
+        return function () { if (failTimer.current) clearTimeout(failTimer.current); };
+      }, []);
+
+      // 找不到对应完成消息、或它不是最后一条、或找不到触发用户消息/文本为空 → 不渲染。
+      if (!info || info.mine === null || info.mine !== info.last) return null;
+      if (info.userSeq === null || info.userText.trim() === '') return null;
+
+      const onRetry = function () {
+        if (busy) return;
+        setBusy(true);
+        setFailed(false);
+        resend(info.userSeq, info.userText).then(function () {
+          setBusy(false);
+        }).catch(function (error) {
+          console.error('[dsh-oh] message-retry 重试失败:', error);
+          setBusy(false);
+          setFailed(true);
+          if (failTimer.current) clearTimeout(failTimer.current);
+          failTimer.current = setTimeout(function () { setFailed(false); }, 3000);
+        });
+      };
+
+      return h(React.Fragment, null,
+        h('span', { title: running ? t('runningHint') : t('retryTitle') },
+          h('button', {
+            type: 'button',
+            className: 'mr-action',
+            'aria-label': t('retry'),
+            'data-unavailable': running || undefined,
+            disabled: running || busy,
+            onClick: running ? undefined : onRetry,
+          },
+            // 环形箭头图标
+            h('svg', { viewBox: '0 0 24 24', fill: 'none', style: { display: 'block' } },
+              h('path', {
+                d: 'M20 12a8 8 0 1 1-2.34-5.66',
+                stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round',
+              }),
+              h('path', {
+                d: 'M20 3v4h-4',
+                stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+              })),
+          )),
+        failed ? h('span', { className: 'mr-failed' }, t('failed')) : null,
+      );
+    }
+
+    // ── 注册 + 探测 ─────────────────────────────────────────────
+
+    /** 注册消息编辑与重试 UI。返回卸载函数（同步）。 */
+    function registerMessageRetryUI(ctx) {
+      const disposes = [];
+      let disposed = false;
+      const keep = function (fn, label) {
+        // 注册句柄统一经 ctx.effect 包裹，享受框架生命周期管理。
+        try {
+          const off = ctx.effect(fn, label);
+          if (typeof off === 'function') disposes.push(off);
+          else if (off && typeof off.dispose === 'function') disposes.push(function () { off.dispose(); });
+        } catch (error) {
+          console.warn('[dsh-oh] message-retry effect 注册失败:', label, error);
+        }
+      };
+
+      // uiWorkspace / sessions 不在插件根 inject 列表里（根只声明
+      // slots/locale），用 ctx.inject 动态借用，把服务引用存入 svc。
+      const svc = { uiWorkspace: null, sessions: null, workspaces: null };
+      try {
+        const fiber = ctx.inject(['uiWorkspace', 'sessions'], function (scope) {
+          svc.uiWorkspace = scope.uiWorkspace;
+          svc.sessions = scope.sessions;
+        });
+        if (fiber && typeof fiber.dispose === 'function') {
+          disposes.push(function () { try { fiber.dispose(); } catch (e) { /* 已结束时忽略 */ } });
+        }
+      } catch (error) {
+        console.warn('[dsh-oh] message-retry 服务注入失败:', error);
+      }
+      // 可选借用 workspaces（workspace 挂载缺失时不影响其它服务）：
+      // 用于首条消息边界新建会话时继承当前会话所属 workspace。
+      try {
+        const wsFiber = ctx.inject(['workspaces'], function (scope) {
+          svc.workspaces = scope.workspaces;
+        });
+        if (wsFiber && typeof wsFiber.dispose === 'function') {
+          disposes.push(function () { try { wsFiber.dispose(); } catch (e) { /* 已结束时忽略 */ } });
+        }
+      } catch (error) { /* 无 workspaces 服务时跳过 */ }
+
+      const t = ctx.locale.bind(NS);
+
+      keep(function () { return ctx.locale.register(NS, { zh: mrZh, en: mrEn }); },
+        'dsh-oh: message-retry dictionaries');
+      disposes.push(mrInjectStyle());
+
+      // 配置异步获取；期间被卸载则不再注册（同步 dispose 已生效）。
+      void (async function () {
+        let enableEdit = true;
+        let enableRetry = true;
+        try {
+          const res = await fetch(MR_API, { cache: 'no-store' });
+          if (res.ok) {
+            const config = await res.json();
+            enableEdit = config.enableEdit !== false;
+            enableRetry = config.enableRetry !== false;
+          }
+        } catch (error) {
+          console.warn('[dsh-oh] message-retry 配置获取失败，按全启用处理:', error);
+        }
+        if (disposed) return;
+
+        if (enableEdit) {
+          keep(function () {
+            return ctx.slots.inject('conversation.chat.user-actions', function () {
+              return ctx.slots.register({
+                name: 'conversation.chat.user-actions',
+                id: 'dsh-oh-message-retry-edit',
+                order: 20,
+                locale: NS,
+                inject: function (sessionId) {
+                  return {
+                    t: t,
+                    sessionId: sessionId,
+                    resend: function (userMsgSeq, text) {
+                      return mrResendFromBefore(svc, sessionId, userMsgSeq, text);
+                    },
+                  };
+                },
+              }, MrEditButton);
+            });
+          }, 'dsh-oh: message-retry edit action');
+        }
+
+        if (enableRetry) {
+          keep(function () {
+            return ctx.slots.inject('conversation.chat.assistant-actions', function () {
+              return ctx.slots.register({
+                name: 'conversation.chat.assistant-actions',
+                id: 'dsh-oh-message-retry-retry',
+                order: 20,
+                locale: NS,
+                inject: function (sessionId) {
+                  return {
+                    t: t,
+                    sessionId: sessionId,
+                    resend: function (userMsgSeq, text) {
+                      return mrResendFromBefore(svc, sessionId, userMsgSeq, text);
+                    },
+                  };
+                },
+              }, MrRetryButton);
+            });
+          }, 'dsh-oh: message-retry retry action');
+        }
+      })();
+
+      return function () {
+        disposed = true;
+        while (disposes.length) {
+          const off = disposes.pop();
+          try { off(); } catch (error) { console.warn('[dsh-oh] message-retry 卸载失败:', error); }
+        }
+      };
+    }
+
+    return {
+      probe: MR_API,
+      register: registerMessageRetryUI,
+    };
+    }), // ← messageRetry
 
     }; // ← FEATURES
 

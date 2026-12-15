@@ -1,4 +1,4 @@
-# dsh_oh —— 单插件多功能点：每个功能点一行组件，在插件详情页
+# dsh-oh —— 单插件多功能点：每个功能点一行组件，在插件详情页
 # 「包含的组件」中各自拥有独立开关（也可在下方 config 中改参数）。
 #
 # 第一行必须是裸包名 @local/dsh-oh：DSH 的 client-modules 只从「行名恰为
@@ -19,12 +19,11 @@
         historyPoints: 90
         showDisk: true
         showNetwork: true
-    - id: dsh-oh-girlfriend
-      name: '@local/dsh-oh/girlfriend'
-      config:
-        deny:
-          - mcp__webSearch__load_tools
-          - mcp__webReader__load_tools
     - id: dsh-oh-login-hider
       name: '@local/dsh-oh/login-hider'
       config: {}
+    - id: dsh-oh-message-retry
+      name: '@local/dsh-oh/message-retry'
+      config:
+        enableEdit: true
+        enableRetry: true

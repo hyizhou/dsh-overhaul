@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "dsh_oh 工具箱",
-    "description": "DeepSeek Harness 增强工具箱：技能管理器面板、浮窗资源监控、Girlfriend 纯聊天预设。三个功能点均可在插件配置中独立开关。",
+    "title": "dsh-oh",
+    "description": "DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、隐藏登录入口。本行是整包根行，承载全部组件共用的前端与 Login Hider 协调器，不是功能点：关闭它会让所有组件界面一并消失，即使各组件开关仍为开启。请保持本行开启，只按需开关下方各组件。",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 /**
- * validate.js — 校验 dsh_oh 插件包（本目录）安装前的完整性。
+ * validate.js — 校验 dsh-oh 插件包（本目录）安装前的完整性。
  *
  * Usage:
  *   node scripts/validate.js [plugin-directory]   # 缺省为本脚本所在项目根
  *
  * 检查项：
  *   1. package.json 必填字段 / exports / files / engines.dsh
- *   2. cordis.patch.yml 四行功能组件（dsh-oh-skill-manager / dsh-oh-float-monitor / dsh-oh-girlfriend / dsh-oh-login-hider）
+ *   2. cordis.patch.yml 四行功能组件（dsh-oh-skill-manager / dsh-oh-float-monitor / dsh-oh-login-hider / dsh-oh-message-retry）
  *   3. locale/en.json、locale/zh.json 及各功能点 locale 的 meta 字段
  *   4. 包图标与各功能点图标有效且 ≤ 256 KiB
  *   5. docs/DETAIL.md 存在（meta.detail 指向）
  *   6. 全部 JS 文件语法检查（node --check，ESM 以 .mjs 校验）
- *   7. 三个功能点文件齐备；client.js 模块 id 与包名一致
- *   8. 无遗留 {{PLACEHOLDER}} 占位符
+ *   7. 各功能点文件齐备；client.js 模块 id 与包名一致
+ *   8. message-retry 功能点：host.js 导出 / package.json exports / client.js UI 探测
+ *   9. 无遗留 {{PLACEHOLDER}} 占位符
  */
 
 import { readFileSync, existsSync, statSync, mkdtempSync, copyFileSync, readdirSync } from 'node:fs';
@@ -61,7 +62,7 @@ function checkSyntax(path, kind) {
   }
 }
 
-console.log(`\nValidating dsh_oh bundle: ${dir}\n`);
+console.log(`\nValidating dsh-oh bundle: ${dir}\n`);
 
 // ── 1. package.json ────────────────────────────────────────────────
 console.log('── package.json ──');
@@ -91,13 +92,12 @@ if (pkg) {
     './float-monitor',
     './float-monitor/locale/*.json',
     './float-monitor/icon',
-    './girlfriend',
-    './girlfriend/locale/*.json',
-    './girlfriend/icon',
-    './girlfriend-restrict',
     './login-hider',
     './login-hider/locale/*.json',
     './login-hider/icon',
+    './message-retry',
+    './message-retry/locale/*.json',
+    './message-retry/icon',
     './client',
     './icon',
   ]) {
@@ -138,7 +138,7 @@ if (!existsSync(patchPath)) {
   if (!/- id: dsh-oh\s*\n\s+name: '@local\/dsh-oh'/.test(patch)) {
     fail('missing bare-package row "id: dsh-oh / name: @local/dsh-oh" (required for client.js discovery)');
   } else ok('bare-package row: dsh-oh → @local/dsh-oh (client.js discovery anchor)');
-  for (const row of ['dsh-oh-skill-manager', 'dsh-oh-float-monitor', 'dsh-oh-girlfriend', 'dsh-oh-login-hider']) {
+  for (const row of ['dsh-oh-skill-manager', 'dsh-oh-float-monitor', 'dsh-oh-login-hider', 'dsh-oh-message-retry']) {
     if (!patch.includes(`id: ${row}`)) fail(`missing component row "id: ${row}"`);
     else ok(`component row: ${row}`);
   }
@@ -209,7 +209,7 @@ else {
 console.log('\n── JavaScript ──');
 checkSyntax(join(dir, 'index.js'), 'esm');
 checkSyntax(join(dir, 'client.js'), 'script');
-// Every .js under features/ (host, preset, restrict, ...) as ESM.
+// Every .js under features/ (host, sync, ...) as ESM.
 const featureScripts = featureDirs.flatMap((name) =>
   readdirSync(join(dir, 'features', name)).filter((f) => f.endsWith('.js')).map((f) => join(dir, 'features', name, f)),
 );
@@ -226,6 +226,30 @@ if (pkg && existsSync(clientPath)) {
   } else {
     ok(`client.js module id matches package name`);
   }
+}
+
+// ── 8. feature host exports / client UI anchors ────────────────────
+console.log('\n── features ──');
+// Host half: every feature host.js must export Config (~standard) and apply.
+for (const name of featureDirs) {
+  const hostPath = join(dir, 'features', name, 'host.js');
+  if (!existsSync(hostPath)) { fail(`features/${name}/host.js missing`); continue; }
+  const host = readFileSync(hostPath, 'utf-8');
+  for (const sym of ['Config', 'apply']) {
+    const re = new RegExp(`export\\s+(const|function)\\s+${sym}\\b`);
+    if (!re.test(host)) fail(`features/${name}/host.js does not export ${sym}`);
+    else ok(`features/${name}/host.js exports ${sym}`);
+  }
+}
+// Client half: message-retry UI registration and its probe route.
+if (existsSync(clientPath)) {
+  const client = readFileSync(clientPath, 'utf-8');
+  if (!client.includes(`defineFeature('messageRetry'`)) {
+    fail(`client.js missing defineFeature('messageRetry')`);
+  } else ok(`client.js registers feature messageRetry`);
+  const probe = '/api/message-retry/config';
+  if (!client.includes(probe)) fail(`client.js missing probe path ${probe}`);
+  else ok(`client.js probe path: ${probe}`);
 }
 
 // ── summary ────────────────────────────────────────────────────────

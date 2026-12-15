@@ -1,14 +1,14 @@
-# dsh_oh — DeepSeek Harness 增强工具箱
+# dsh-oh — DeepSeek Harness 增强工具箱
 
-本目录（`/workspace/Plugin/dsh_oh`）**就是插件项目本身**：单个 DSH 插件包 `@local/dsh-oh`（插件名 `dsh_oh`）。内部包含多个功能点，**每个功能点是一个独立组件行**，在插件详情页「包含的组件」里各占一行、各有自己的开关：
+本目录（`/workspace/Plugin/dsh_oh`）**就是插件项目本身**：单个 DSH 插件包 `@local/dsh-oh`（目录 `dsh_oh`，界面显示名 `dsh-oh`）。内部包含多个功能点，**每个功能点是一个独立组件行**，在插件详情页「包含的组件」里各占一行、各有自己的开关：
 
 | 组件行 | 子路径插件 | 功能 | 来源 |
 | --- | --- | --- | --- |
-| `dsh-oh` | `@local/dsh-oh`（包根） | **client.js 发现锚点**，无行为——DSH client-modules 只从裸包名行发现前端，**不可删** | — |
+| `dsh-oh` | `@local/dsh-oh`（包根） | **整包根行，不是功能点**：client.js 发现锚点（DSH client-modules 只从裸包名行发现前端）+ Login Hider 协调器宿主。**不可删、也不可关**——关掉它所有组件的前端都会消失，即使各组件开关仍为开启 | — |
 | `dsh-oh-skill-manager` | `@local/dsh-oh/skill-manager` | 技能管理器（技能面板 UI + HTTP 路由） | 原 `@local/skill-manager` |
 | `dsh-oh-float-monitor` | `@local/dsh-oh/float-monitor` | 浮窗资源监控（采样路由 + 胶囊浮窗 UI） | 原 `@local/dsh-float-monitor` |
-| `dsh-oh-girlfriend` | `@local/dsh-oh/girlfriend` | Girlfriend 纯聊天预设（agentPresets 注册 + 工具屏蔽） | 原 `@local/dsh-girlfriend-preset` |
 | `dsh-oh-login-hider` | `@local/dsh-oh/login-hider` | 隐藏「更多」菜单里的「登录」项（对称开关代理：开→禁用宿主账号插件组；关/整包禁用→自动恢复） | 新增 |
+| `dsh-oh-message-retry` | `@local/dsh-oh/message-retry` | 消息编辑与重试（上一轮消息操作行加「编辑」/「重试」，经会话分支 forkSession 重新发送或无痕重生成；每次产生新会话，原会话保留） | 新增 |
 
 功能说明与配置项见 [docs/DETAIL.md](docs/DETAIL.md)。
 
@@ -29,11 +29,11 @@ node scripts/validate.js
 
 三种方式，任选其一：
 
-1. **插件详情页（推荐）**：打开 `dsh_oh 工具箱` 详情 → 「包含的组件」→ 按行开关。每行一个功能点，互不影响。
+1. **插件详情页（推荐）**：打开 `dsh-oh` 详情 → 「包含的组件」→ 按行开关。每行一个功能点，互不影响。
 2. **`plugin_manager` 工具**：`set_plugin` 传入行 entryId（带 `include:` 前缀，如 `include:dsh-oh-float-monitor`）与 `enabled`。
 3. **cordis.patch.yml**：在用户补丁层覆盖对应行的 `disabled` 或 `config`。
 
-Client 侧 UI 会自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由，路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Girlfriend 预设与 Login Hider 均为纯 Host 侧功能，无需 Client 探测；Login Hider 由包根挂载的 `features/login-hider/sync.js` 监听 `plugin-manager/operation` 对称翻转宿主账号插件组）。
+Client 侧 UI 会自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由，路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测，由包根挂载的 `features/login-hider/sync.js` 监听 `plugin-manager/operation` 对称翻转宿主账号插件组）。
 
 ## 各组件配置（cordis.patch.yml 对应行的 config）
 
@@ -46,22 +46,23 @@ Client 侧 UI 会自动跟随：`client.js` 每 5 秒探测各功能点的 Host 
 | `showDisk` | `true` | 快照是否包含磁盘用量 |
 | `showNetwork` | `true` | 快照是否包含网络吞吐 |
 
-`dsh-oh-girlfriend` 行：
-
-| 选项 | 默认值 | 说明 |
-| --- | --- | --- |
-| `deny` | MCP 加载器工具 | Girlfriend 预设内屏蔽的工具名列表 |
-
 `dsh-oh-skill-manager` 行：无配置项。
 
 `dsh-oh-login-hider` 行：无配置项。
+
+`dsh-oh-message-retry` 行：
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enableEdit` | `true` | 是否在上一轮用户消息操作行显示「编辑」按钮 |
+| `enableRetry` | `true` | 是否在上一轮助手回复操作行显示「重试」按钮 |
 
 ## 目录结构
 
 ```
 dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
 ├── package.json               ← 包清单（每个功能点一个子路径插件 + locale + icon）
-├── cordis.patch.yml           ← 四行组件 + 各自默认配置
+├── cordis.patch.yml           ← 三行组件 + 各自默认配置
 ├── index.js                   ← 包根占位（功能全部在子路径插件中）
 ├── client.js                  ← Client 入口：功能 UI + 组件存活探测
 ├── features/
@@ -73,14 +74,13 @@ dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
 │   │   ├── host.js            ← 采样循环 + 快照路由（apply + Config）
 │   │   ├── locale/
 │   │   └── icon.svg
-│   ├── girlfriend/            ← @local/dsh-oh/girlfriend
-│   │   ├── preset.js          ← 预设定义 + agentPresets 注册（apply + Config）
-│   │   ├── restrict.js        ← 预设内部子插件：屏蔽 MCP 加载器工具
+│   ├── login-hider/           ← @local/dsh-oh/login-hider
+│   │   ├── host.js            ← 组件声明行（apply + Config）
+│   │   ├── sync.js            ← Host 侧开关协调器（监听 plugin-manager/operation 对称切换）
 │   │   ├── locale/
 │   │   └── icon.svg
-│   └── login-hider/           ← @local/dsh-oh/login-hider
-│       ├── host.js            ← 组件声明行（apply + Config）
-│       ├── sync.js            ← Host 侧开关协调器（监听 plugin-manager/operation 对称切换）
+│   └── message-retry/        ← @local/dsh-oh/message-retry
+│       ├── host.js            ← 配置路由 GET /api/message-retry/config（apply + Config；分支 UI 在 client.js）
 │       ├── locale/
 │       └── icon.svg
 ├── locale/                    ← 包级标题/描述/详情页指针
@@ -100,6 +100,6 @@ dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
 ## 开发约定
 
 - Host 插件可选用服务一律 `ctx.inject([...], cb)`（如 webServer、agentPresets），保证 headless profile 下其余功能可用。
-- Config 一律使用 `~standard` 手写校验（普通 schemastery 描述对象没有该接口，激活即报错——旧版 girlfriend 插件正是栽在这里）。
+- Config 一律使用 `~standard` 手写校验（普通 schemastery 描述对象没有该接口，激活即报错）。
 - Client UI 使用主题 token（`--dsw-alias-*`），资源在 `ctx.effect` 中注册、返回清理函数；经 `ctx.slots.inject(ownerKey, cb)` 挂 slot。
 - 不注册面向模型的工具，除非该功能点明确需要。

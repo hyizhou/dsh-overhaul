@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Edit & Retry Message",
+    "description": "Adds Edit to the last user message and Retry to the last assistant reply, resending or regenerating through a session fork."
+  }
+}
