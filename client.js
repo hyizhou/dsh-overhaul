@@ -1239,7 +1239,7 @@ window.__ModuleLoader__.load({
       const unknown = !Number.isFinite(pct);
       const shown = text ?? (Number.isFinite(pct) ? `${Math.round(pct)}%` : '—');
       return h('span', {
-        className: `fm-gauge fm-gauge-${kind}`,
+        className: `fmon-gauge fmon-gauge-${kind}`,
         title: `${label} ${shown}`,
         'aria-label': `${label} ${shown}`,
         role: 'img',
@@ -1254,7 +1254,7 @@ window.__ModuleLoader__.load({
             'stroke-dasharray': String(C),
             'stroke-dashoffset': String(unknown ? C : C * (1 - v / 100)),
             transform: 'rotate(-90 14 14)',
-            className: 'fm-gauge-arc',
+            className: 'fmon-gauge-arc',
           })),
         kind === 'cpu' ? h(FmIcCpu) : kind === 'temp' ? h(FmIcTemp) : h(FmIcMem),
       );
@@ -1263,42 +1263,42 @@ window.__ModuleLoader__.load({
     /** Expanded resource detail contents, shared by desktop morph card and mobile sheet. */
     function FmPanelBody({ sample, history, t, mobile, stale, onCollapse, drag }) {
       const s = sample;
-      const row = (label, value, pct) => h('div', { className: 'fm-row' },
-        h('div', { className: 'fm-row-head' },
-          h('span', { className: 'fm-row-label' }, label),
-          h('span', { className: 'fm-row-value' }, value),
+      const row = (label, value, pct) => h('div', { className: 'fmon-row' },
+        h('div', { className: 'fmon-row-head' },
+          h('span', { className: 'fmon-row-label' }, label),
+          h('span', { className: 'fmon-row-value' }, value),
         ),
         pct === undefined || pct === null || !Number.isFinite(pct)
           ? null
-          : h('span', { className: 'fm-row-bar' },
+          : h('span', { className: 'fmon-row-bar' },
             h('span', {
-              className: 'fm-row-bar-fill',
+              className: 'fmon-row-bar-fill',
               style: { width: `${Math.max(0, Math.min(100, pct))}%`, background: fmBarColor(pct) },
             })),
       );
-      return h('div', { className: 'fm-panel-inner' },
-        h('div', { className: 'fm-panel-head', ...(mobile ? {} : drag) },
-          h('span', { className: 'fm-panel-title' }, t('title')),
-          stale ? h('span', { className: 'fm-stale' }, t('stale')) : null,
+      return h('div', { className: 'fmon-panel-inner' },
+        h('div', { className: 'fmon-panel-head', ...(mobile ? {} : drag) },
+          h('span', { className: 'fmon-panel-title' }, t('title')),
+          stale ? h('span', { className: 'fmon-stale' }, t('stale')) : null,
           // Desktop keeps an explicit × ; the mobile sheet closes by tapping
           // the backdrop instead, so no button is rendered there.
           mobile ? null : h('button', {
             type: 'button',
-            className: 'fm-collapse',
+            className: 'fmon-collapse',
             'aria-label': t('collapse'),
             onClick: onCollapse,
           }, '×'),
         ),
-        h('div', { className: 'fm-spark' }, h(FmSparkline, { history })),
+        h('div', { className: 'fmon-spark' }, h(FmSparkline, { history })),
         s
-          ? h('div', { className: 'fm-rows' },
+          ? h('div', { className: 'fmon-rows' },
             row(t('cpu'), `${Math.round(s.cpu ?? 0)}% · ${s.cpuCores ?? '—'} ${t('cores')}`, s.cpu),
             row(t('memory'), `${s.mem?.fmtUsed} / ${s.mem?.fmtTotal}`, s.mem?.percent),
             s.disk ? row(t('disk'), `${s.disk.fmtUsed} / ${s.disk.fmtTotal}`, s.disk.percent) : null,
             s.net
-              ? h('div', { className: 'fm-row fm-row-inline' },
-                h('span', { className: 'fm-row-label' }, t('network')),
-                h('span', { className: 'fm-row-value' },
+              ? h('div', { className: 'fmon-row fmon-row-inline' },
+                h('span', { className: 'fmon-row-label' }, t('network')),
+                h('span', { className: 'fmon-row-value' },
                   `${t('netDown')} ${fmFmtKbps(s.net.rxKbps)} · ${t('netUp')} ${fmFmtKbps(s.net.txKbps)}`),
               )
               : null,
@@ -1306,26 +1306,26 @@ window.__ModuleLoader__.load({
             // with the other live readouts (right after network), not between
             // the usage bars above; the full sensor list lives in the tooltip.
             s.temp
-              ? h('div', { className: 'fm-row fm-row-inline' },
-                  h('span', { className: 'fm-row-label' }, t('temperature')),
-                  h('span', { className: 'fm-row-value', title: fmTempDetail(s.temp) }, fmFmtTemp(s.temp.cpu ?? s.temp.max)),
+              ? h('div', { className: 'fmon-row fmon-row-inline' },
+                  h('span', { className: 'fmon-row-label' }, t('temperature')),
+                  h('span', { className: 'fmon-row-value', title: fmTempDetail(s.temp) }, fmFmtTemp(s.temp.cpu ?? s.temp.max)),
                 )
               : null,
-            h('div', { className: 'fm-row fm-row-inline' },
-              h('span', { className: 'fm-row-label' }, t('load')),
-              h('span', { className: 'fm-row-value', title: t('loadAria') },
+            h('div', { className: 'fmon-row fmon-row-inline' },
+              h('span', { className: 'fmon-row-label' }, t('load')),
+              h('span', { className: 'fmon-row-value', title: t('loadAria') },
                 (s.load ?? []).map((v) => (Number.isFinite(v) ? v.toFixed(2) : '—')).join(' / ') || '—'),
             ),
-            h('div', { className: 'fm-row fm-row-inline' },
-              h('span', { className: 'fm-row-label' }, t('uptime')),
-              h('span', { className: 'fm-row-value' }, fmFmtUptime(s.uptimeSec)),
+            h('div', { className: 'fmon-row fmon-row-inline' },
+              h('span', { className: 'fmon-row-label' }, t('uptime')),
+              h('span', { className: 'fmon-row-value' }, fmFmtUptime(s.uptimeSec)),
             ),
-            h('div', { className: 'fm-row fm-row-inline' },
-              h('span', { className: 'fm-row-label' }, t('host')),
-              h('span', { className: 'fm-row-value fm-row-host' }, `${s.hostname} · ${s.platform}`),
+            h('div', { className: 'fmon-row fmon-row-inline' },
+              h('span', { className: 'fmon-row-label' }, t('host')),
+              h('span', { className: 'fmon-row-value fmon-row-host' }, `${s.hostname} · ${s.platform}`),
             ),
           )
-          : h('div', { className: 'fm-empty' }, t('noData')),
+          : h('div', { className: 'fmon-empty' }, t('noData')),
       );
     }
 
@@ -1497,8 +1497,8 @@ window.__ModuleLoader__.load({
         // Never start a drag on a control: keep its click intact.
         if (e.target?.closest?.('button, a, input, textarea, select')) return;
         const rect = e.currentTarget.getBoundingClientRect();
-        const isPanelHead = e.currentTarget.classList?.contains('fm-panel-head');
-        const isCapsule = e.currentTarget.classList?.contains('fm-shell-collapsed');
+        const isPanelHead = e.currentTarget.classList?.contains('fmon-panel-head');
+        const isCapsule = e.currentTarget.classList?.contains('fmon-shell-collapsed');
         if (!isPanelHead && !isCapsule) return;
         let offX = e.clientX - rect.left;
         let offY = e.clientY - rect.top;
@@ -1514,7 +1514,7 @@ window.__ModuleLoader__.load({
         }
         if (isCapsule) {
           const size = fmCapsuleSize(null);
-          const wasDocked = e.currentTarget.classList?.contains('fm-shell-docked');
+          const wasDocked = e.currentTarget.classList?.contains('fmon-shell-docked');
           if (wasDocked) {
             offX = Math.min(size.w - 12, Math.max(12, (offX / Math.max(1, rect.width)) * size.w));
             offY = Math.min(size.h - 12, Math.max(12, (offY / Math.max(1, rect.height)) * size.h));
@@ -1769,15 +1769,15 @@ window.__ModuleLoader__.load({
 
       // Mobile bottom sheet branch (narrow viewport while open/closing).
       if (narrow && mobileMounted) {
-        return h('div', { className: 'fm-root fm-root-narrow fm-root-expanded' },
+        return h('div', { className: 'fmon-root fmon-root-narrow fmon-root-expanded' },
           h('style', { dangerouslySetInnerHTML: { __html: FM_CSS } }),
-          h('div', { className: `fm-sheet-wrap fm-sheet-${mobilePhase}` },
+          h('div', { className: `fmon-sheet-wrap fmon-sheet-${mobilePhase}` },
             h('div', {
-              className: 'fm-sheet-backdrop',
+              className: 'fmon-sheet-backdrop',
               'aria-hidden': true,
               onClick: onCollapse,
             }),
-            h('div', { className: `fm-panel fm-panel-sheet fm-panel-${mobilePhase}` },
+            h('div', { className: `fmon-panel fmon-panel-sheet fmon-panel-${mobilePhase}` },
               h(FmPanelBody, {
                 sample,
                 history,
@@ -1807,19 +1807,19 @@ window.__ModuleLoader__.load({
       const showCapsuleLayer = phase !== 'expanded';
       const showPanelLayer = !narrow && phase !== 'collapsed';
 
-      const shellClasses = ['fm-shell'];
+      const shellClasses = ['fmon-shell'];
       if (isCapsuleShape) {
-        shellClasses.push('fm-shell-collapsed');
-        if (activeDock) shellClasses.push('fm-shell-docked', `fm-dock-${activeDock}`);
-        else shellClasses.push('fm-shell-free');
+        shellClasses.push('fmon-shell-collapsed');
+        if (activeDock) shellClasses.push('fmon-shell-docked', `fmon-dock-${activeDock}`);
+        else shellClasses.push('fmon-shell-free');
       } else {
-        shellClasses.push('fm-shell-panel');
-        if (phase === 'expanded') shellClasses.push('fm-shell-open');
+        shellClasses.push('fmon-shell-panel');
+        if (phase === 'expanded') shellClasses.push('fmon-shell-open');
       }
-      if (isMorphClip) shellClasses.push('fm-shell-morph-clip');
-      if (isMorphing) shellClasses.push('fm-shell-morphing');
-      if (phase === 'collapsing') shellClasses.push('fm-shell-collapsing');
-      if (phase === 'pre-collapse' || phase === 'collapsing') shellClasses.push('fm-shell-no-pointer');
+      if (isMorphClip) shellClasses.push('fmon-shell-morph-clip');
+      if (isMorphing) shellClasses.push('fmon-shell-morphing');
+      if (phase === 'collapsing') shellClasses.push('fmon-shell-collapsing');
+      if (phase === 'pre-collapse' || phase === 'collapsing') shellClasses.push('fmon-shell-no-pointer');
 
       let shellStyle;
       if (phase === 'collapsed') {
@@ -1835,21 +1835,21 @@ window.__ModuleLoader__.load({
 
       const capsuleDockOrient = (phase === 'expanding' ? expandStartDockRef.current : activeDock);
       const capsuleLayerClasses = [
-        'fm-layer-capsule',
-        capsuleDockOrient === 'left' || capsuleDockOrient === 'right' ? 'fm-layer-capsule-col' : 'fm-layer-capsule-row',
-        phase === 'expanding' ? 'fm-layer-capsule-fadeout'
-          : phase === 'pre-collapse' ? 'fm-layer-capsule-off'
-          : phase === 'collapsing' ? 'fm-layer-capsule-fadein'
-          : 'fm-layer-capsule-on',
+        'fmon-layer-capsule',
+        capsuleDockOrient === 'left' || capsuleDockOrient === 'right' ? 'fmon-layer-capsule-col' : 'fmon-layer-capsule-row',
+        phase === 'expanding' ? 'fmon-layer-capsule-fadeout'
+          : phase === 'pre-collapse' ? 'fmon-layer-capsule-off'
+          : phase === 'collapsing' ? 'fmon-layer-capsule-fadein'
+          : 'fmon-layer-capsule-on',
       ].join(' ');
 
       const panelLayerClasses = [
-        'fm-layer-panel',
-        phase === 'expanded' ? 'fm-layer-panel-flow' : 'fm-layer-panel-abs',
-        phase === 'pre-expand' ? 'fm-layer-panel-off'
-          : phase === 'expanding' ? 'fm-layer-panel-fadein'
-          : phase === 'collapsing' ? 'fm-layer-panel-fadeout'
-          : 'fm-layer-panel-on',
+        'fmon-layer-panel',
+        phase === 'expanded' ? 'fmon-layer-panel-flow' : 'fmon-layer-panel-abs',
+        phase === 'pre-expand' ? 'fmon-layer-panel-off'
+          : phase === 'expanding' ? 'fmon-layer-panel-fadein'
+          : phase === 'collapsing' ? 'fmon-layer-panel-fadeout'
+          : 'fmon-layer-panel-on',
       ].join(' ');
 
       const shellProps = {
@@ -1877,7 +1877,7 @@ window.__ModuleLoader__.load({
             }),
       };
 
-      const rootClass = ['fm-root', phase !== 'collapsed' ? 'fm-root-expanded' : '', narrow ? 'fm-root-narrow' : '']
+      const rootClass = ['fmon-root', phase !== 'collapsed' ? 'fmon-root-expanded' : '', narrow ? 'fmon-root-narrow' : '']
         .filter(Boolean)
         .join(' ');
 
@@ -1920,78 +1920,78 @@ window.__ModuleLoader__.load({
     }
 
     const FM_CSS = `
-.fm-root{position:fixed;z-index:30;width:0;height:0;pointer-events:none;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
+.fmon-root{position:fixed;z-index:30;width:0;height:0;pointer-events:none;font-family:var(--dsw-font-family-text,inherit);color:var(--dsw-alias-label-primary)}
 /* ── Unified floating window shell (capsule ↔ expanded card) ───── */
-.fm-shell{position:fixed;z-index:30;pointer-events:auto;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l2);backdrop-filter:var(--dsw-menu-backdrop-filter,blur(16px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(16px))}
-.fm-shell-collapsed{cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 66%, transparent);box-shadow:var(--dsw-elevation-panel);transition:box-shadow .15s}
-.fm-shell-collapsed:hover{box-shadow:var(--dsw-elevation-prominent)}
-.fm-shell-collapsed:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.fmon-shell{position:fixed;z-index:30;pointer-events:auto;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l2);backdrop-filter:var(--dsw-menu-backdrop-filter,blur(16px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(16px))}
+.fmon-shell-collapsed{cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;background:color-mix(in srgb, var(--dsw-alias-bg-base) 66%, transparent);box-shadow:var(--dsw-elevation-panel);transition:box-shadow .15s}
+.fmon-shell-collapsed:hover{box-shadow:var(--dsw-elevation-prominent)}
+.fmon-shell-collapsed:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 /* 18px on 36px height is an identical pill to 999px, and interpolates cleanly to 16px. */
-.fm-shell-free{border-radius:18px}
-.fm-shell-docked{border-radius:10px}
-.fm-dock-top{border-radius:0 0 10px 10px;border-top-color:transparent}
-.fm-dock-bottom{border-radius:10px 10px 0 0;border-bottom-color:transparent}
-.fm-dock-left{border-radius:0 10px 10px 0;border-left-color:transparent}
-.fm-dock-right{border-radius:10px 0 0 10px;border-right-color:transparent}
-.fm-shell-panel{border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent);box-shadow:var(--dsw-elevation-prominent)}
-.fm-shell-open{height:auto;overflow-x:hidden;overflow-y:auto}
-.fm-shell-morph-clip{overflow:hidden}
-.fm-shell-no-pointer{pointer-events:none}
-.fm-shell-morphing{transition:left .24s cubic-bezier(.22,1,.36,1),top .24s cubic-bezier(.22,1,.36,1),width .24s cubic-bezier(.22,1,.36,1),height .24s cubic-bezier(.22,1,.36,1),border-radius .24s cubic-bezier(.22,1,.36,1),border-color .2s ease,background-color .2s ease,box-shadow .2s ease}
-.fm-shell-collapsing{transition-duration:.2s;transition-timing-function:cubic-bezier(.4,0,.2,1)}
+.fmon-shell-free{border-radius:18px}
+.fmon-shell-docked{border-radius:10px}
+.fmon-dock-top{border-radius:0 0 10px 10px;border-top-color:transparent}
+.fmon-dock-bottom{border-radius:10px 10px 0 0;border-bottom-color:transparent}
+.fmon-dock-left{border-radius:0 10px 10px 0;border-left-color:transparent}
+.fmon-dock-right{border-radius:10px 0 0 10px;border-right-color:transparent}
+.fmon-shell-panel{border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent);box-shadow:var(--dsw-elevation-prominent)}
+.fmon-shell-open{height:auto;overflow-x:hidden;overflow-y:auto}
+.fmon-shell-morph-clip{overflow:hidden}
+.fmon-shell-no-pointer{pointer-events:none}
+.fmon-shell-morphing{transition:left .24s cubic-bezier(.22,1,.36,1),top .24s cubic-bezier(.22,1,.36,1),width .24s cubic-bezier(.22,1,.36,1),height .24s cubic-bezier(.22,1,.36,1),border-radius .24s cubic-bezier(.22,1,.36,1),border-color .2s ease,background-color .2s ease,box-shadow .2s ease}
+.fmon-shell-collapsing{transition-duration:.2s;transition-timing-function:cubic-bezier(.4,0,.2,1)}
 /* Inner cross-fade layers */
-.fm-layer-capsule{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
-.fm-layer-capsule-row{flex-direction:row;gap:4px}
-.fm-layer-capsule-col{flex-direction:column;gap:2px}
-.fm-layer-capsule-on{opacity:1}
-.fm-layer-capsule-off{opacity:0}
-.fm-layer-capsule-fadeout{opacity:0;transition:opacity .09s ease}
-.fm-layer-capsule-fadein{opacity:1;transition:opacity .13s ease .06s}
-.fm-layer-panel{box-sizing:border-box}
-.fm-layer-panel-abs{position:absolute;top:0;left:0;pointer-events:none}
-.fm-layer-panel-flow{position:relative;width:100%}
-.fm-layer-panel-on{opacity:1}
-.fm-layer-panel-off{opacity:0}
-.fm-layer-panel-fadein{opacity:1;transition:opacity .16s ease .05s}
-.fm-layer-panel-fadeout{opacity:0;transition:opacity .09s ease}
+.fmon-layer-capsule{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.fmon-layer-capsule-row{flex-direction:row;gap:4px}
+.fmon-layer-capsule-col{flex-direction:column;gap:2px}
+.fmon-layer-capsule-on{opacity:1}
+.fmon-layer-capsule-off{opacity:0}
+.fmon-layer-capsule-fadeout{opacity:0;transition:opacity .09s ease}
+.fmon-layer-capsule-fadein{opacity:1;transition:opacity .13s ease .06s}
+.fmon-layer-panel{box-sizing:border-box}
+.fmon-layer-panel-abs{position:absolute;top:0;left:0;pointer-events:none}
+.fmon-layer-panel-flow{position:relative;width:100%}
+.fmon-layer-panel-on{opacity:1}
+.fmon-layer-panel-off{opacity:0}
+.fmon-layer-panel-fadein{opacity:1;transition:opacity .16s ease .05s}
+.fmon-layer-panel-fadeout{opacity:0;transition:opacity .09s ease}
 /* Ring gauge: icon centred in an SVG ring; the arc is the usage. */
-.fm-gauge{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;color:var(--dsw-alias-label-secondary);flex:none}
-.fm-gauge svg{display:block}
-.fm-gauge svg+svg{position:absolute;inset:0;margin:auto}
-.fm-gauge-arc{transition:stroke-dashoffset .6s ease,stroke .4s ease}
-.fm-shell-collapsed:hover .fm-gauge{color:var(--dsw-alias-label-primary)}
+.fmon-gauge{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;color:var(--dsw-alias-label-secondary);flex:none}
+.fmon-gauge svg{display:block}
+.fmon-gauge svg+svg{position:absolute;inset:0;margin:auto}
+.fmon-gauge-arc{transition:stroke-dashoffset .6s ease,stroke .4s ease}
+.fmon-shell-collapsed:hover .fmon-gauge{color:var(--dsw-alias-label-primary)}
 /* Panel inner body (shared by desktop expanded shell and mobile sheet) */
-.fm-panel-inner{box-sizing:border-box;padding:10px 12px 12px}
-.fm-panel-inner *{user-select:text;-webkit-user-select:text}
-.fm-panel-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
-.fm-panel-title{font-size:13px;font-weight:600;flex:1;min-width:0;overflow-wrap:anywhere}
-.fm-stale{font-size:10px;color:var(--dsw-alias-state-error-primary);flex:none}
-.fm-collapse{width:24px;height:24px;border:none;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:15px;line-height:1;cursor:pointer;flex:none}
-.fm-collapse:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
-.fm-collapse:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.fm-spark{margin:2px 0 8px}
-.fm-rows{display:flex;flex-direction:column;gap:7px}
-.fm-row{display:flex;flex-direction:column;gap:4px;min-width:0}
-.fm-row-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
-.fm-row-label{font-size:11px;color:var(--dsw-alias-label-tertiary);flex:none;line-height:16px}
-.fm-row-value{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;text-align:right;min-width:0;overflow-wrap:anywhere;line-height:17px}
-.fm-row-bar{height:4px;border-radius:2px;background:color-mix(in srgb, var(--dsw-alias-bg-layer-2) 70%, transparent);overflow:hidden}
-.fm-row-bar-fill{display:block;height:100%;border-radius:2px;transition:width .5s ease}
-.fm-row-inline{flex-direction:row;align-items:baseline;justify-content:space-between}
-.fm-row-host{white-space:normal;word-break:break-word;text-align:right}
-.fm-empty{font-size:12px;color:var(--dsw-alias-label-tertiary);padding:12px 0;text-align:center}
+.fmon-panel-inner{box-sizing:border-box;padding:10px 12px 12px}
+.fmon-panel-inner *{user-select:text;-webkit-user-select:text}
+.fmon-panel-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.fmon-panel-title{font-size:13px;font-weight:600;flex:1;min-width:0;overflow-wrap:anywhere}
+.fmon-stale{font-size:10px;color:var(--dsw-alias-state-error-primary);flex:none}
+.fmon-collapse{width:24px;height:24px;border:none;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:15px;line-height:1;cursor:pointer;flex:none}
+.fmon-collapse:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.fmon-collapse:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.fmon-spark{margin:2px 0 8px}
+.fmon-rows{display:flex;flex-direction:column;gap:7px}
+.fmon-row{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fmon-row-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
+.fmon-row-label{font-size:11px;color:var(--dsw-alias-label-tertiary);flex:none;line-height:16px}
+.fmon-row-value{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;text-align:right;min-width:0;overflow-wrap:anywhere;line-height:17px}
+.fmon-row-bar{height:4px;border-radius:2px;background:color-mix(in srgb, var(--dsw-alias-bg-layer-2) 70%, transparent);overflow:hidden}
+.fmon-row-bar-fill{display:block;height:100%;border-radius:2px;transition:width .5s ease}
+.fmon-row-inline{flex-direction:row;align-items:baseline;justify-content:space-between}
+.fmon-row-host{white-space:normal;word-break:break-word;text-align:right}
+.fmon-empty{font-size:12px;color:var(--dsw-alias-label-tertiary);padding:12px 0;text-align:center}
 /* Mobile bottom sheet + backdrop */
-.fm-panel-sheet{pointer-events:auto;box-sizing:border-box;position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(18px));z-index:31;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}
-.fm-panel-sheet.fm-panel-entering,.fm-panel-sheet.fm-panel-leaving{transform:translateY(24px);opacity:0}
-.fm-panel-sheet.fm-panel-leaving{pointer-events:none;transition-duration:.16s}
-.fm-panel-sheet.fm-panel-entered{transform:none;opacity:1}
-.fm-sheet-backdrop{position:fixed;inset:0;z-index:29;pointer-events:auto;background:transparent;transition:opacity .18s ease}
-.fm-sheet-entering .fm-sheet-backdrop,.fm-sheet-leaving .fm-sheet-backdrop{opacity:0}
-.fm-sheet-entered .fm-sheet-backdrop{opacity:1}
-.fm-panel-sheet .fm-panel-head{cursor:default}
-@media (prefers-reduced-motion:reduce){.fm-shell-morphing,.fm-layer-capsule-fadeout,.fm-layer-capsule-fadein,.fm-layer-panel-fadein,.fm-layer-panel-fadeout,.fm-panel-sheet,.fm-sheet-backdrop{transition:none}.fm-panel-sheet.fm-panel-entering,.fm-panel-sheet.fm-panel-leaving{transform:none;opacity:1}}
-@media (prefers-reduced-transparency:reduce){.fm-shell,.fm-panel-sheet{background:var(--dsw-alias-bg-base);backdrop-filter:none;-webkit-backdrop-filter:none}}
-@media (pointer:coarse){.fm-shell-collapsed::before{content:'';position:absolute;inset:-6px}}
+.fmon-panel-sheet{pointer-events:auto;box-sizing:border-box;position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:var(--dsw-menu-backdrop-filter,blur(18px));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(18px));z-index:31;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}
+.fmon-panel-sheet.fmon-panel-entering,.fmon-panel-sheet.fmon-panel-leaving{transform:translateY(24px);opacity:0}
+.fmon-panel-sheet.fmon-panel-leaving{pointer-events:none;transition-duration:.16s}
+.fmon-panel-sheet.fmon-panel-entered{transform:none;opacity:1}
+.fmon-sheet-backdrop{position:fixed;inset:0;z-index:29;pointer-events:auto;background:transparent;transition:opacity .18s ease}
+.fmon-sheet-entering .fmon-sheet-backdrop,.fmon-sheet-leaving .fmon-sheet-backdrop{opacity:0}
+.fmon-sheet-entered .fmon-sheet-backdrop{opacity:1}
+.fmon-panel-sheet .fmon-panel-head{cursor:default}
+@media (prefers-reduced-motion:reduce){.fmon-shell-morphing,.fmon-layer-capsule-fadeout,.fmon-layer-capsule-fadein,.fmon-layer-panel-fadein,.fmon-layer-panel-fadeout,.fmon-panel-sheet,.fmon-sheet-backdrop{transition:none}.fmon-panel-sheet.fmon-panel-entering,.fmon-panel-sheet.fmon-panel-leaving{transform:none;opacity:1}}
+@media (prefers-reduced-transparency:reduce){.fmon-shell,.fmon-panel-sheet{background:var(--dsw-alias-bg-base);backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media (pointer:coarse){.fmon-shell-collapsed::before{content:'';position:absolute;inset:-6px}}
 `;
 
     // ── float-monitor：注册 + 探测 ───────────────────────────────
