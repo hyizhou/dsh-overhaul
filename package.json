@@ -3,7 +3,7 @@
   "version": "1.0.1",
   "private": true,
   "type": "module",
-  "description": "dsh-oh — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、隐藏登录入口，功能点各自独立成组件、可单独开关。",
+  "description": "小鲸鱼大修 — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、隐藏登录入口，功能点各自独立成组件、可单独开关。",
   "exports": {
     ".": "./index.js",
     "./skill-manager": "./features/skill-manager/host.js",

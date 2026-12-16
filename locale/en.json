@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "dsh-oh",
-    "description": "dsh-oh toolbox for DeepSeek Harness: Skill Manager panel, floating resource monitor, and the hidden sign-in entry. This is the package root row: it carries the shared frontend of every component and the Login Hider coordinator, and is not a feature itself. Turning it off hides every component UI even while their switches stay on, so keep it enabled and toggle the component rows below instead.",
+    "title": "小鲸鱼大修",
+    "description": "小鲸鱼大修 toolbox for DeepSeek Harness: Skill Manager panel, floating resource monitor, and the hidden sign-in entry. This is the package root row: it carries the shared frontend of every component and the Login Hider coordinator, and is not a feature itself. Turning it off hides every component UI even while their switches stay on, so keep it enabled and toggle the component rows below instead.",
     "detail": "docs/DETAIL.md"
   }
 }

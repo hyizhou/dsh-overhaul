@@ -1,10 +1,10 @@
-# dsh-oh
+# 小鲸鱼大修
 
-`@local/dsh-oh` 是一个单插件多功能点的 DeepSeek Harness（DSH）增强工具箱。原 `skill-manager`、`dsh-float-monitor` 两个独立插件已合并为本插件内的功能点，**每个功能点是一个独立组件**，在插件详情页「包含的组件」中各占一行、拥有各自的开关、图标与配置。
+「小鲸鱼大修」是一个单插件多功能点的 DeepSeek Harness（DSH）增强工具箱。原 `skill-manager`、`dsh-float-monitor` 两个独立插件已合并为本插件内的功能点，**每个功能点是一个独立组件**，在插件详情页「包含的组件」中各占一行、拥有各自的开关、图标与配置。
 
 ## 组件（功能点）
 
-### 1. 技能管理器（组件行 `dsh-oh-skill-manager`）
+### 1. 技能管理器
 
 管理 DSH 扫描的两个技能目录：`<DSH_HOME>/skills`（可写）与 `~/.agents/skills`（只读兼容）。
 
@@ -14,7 +14,7 @@
 - 本组件刻意不注册任何面向模型的工具（损坏的工具 schema 会被注入进每一次 LLM API 请求）
 - 配置：无
 
-### 2. 浮窗资源监控（组件行 `dsh-oh-float-monitor`）
+### 2. 浮窗资源监控
 
 在 Web 界面上叠加一个半透明胶囊浮窗，实时展示 DSH Host 所在机器的系统资源。
 
@@ -23,13 +23,13 @@
 - Host 按配置间隔采样；Client 轮询 `GET /api/float-monitor/snapshot`（匿名路由），页面隐藏时暂停轮询
 - 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showDisk`（默认 true）、`showNetwork`（默认 true）、`showTemperature`（默认 true，Linux 经 `/sys/class/hwmon` 采样、退化 `/sys/class/thermal`；无传感器时浮窗自动隐藏温度）
 
-### 3. 隐藏登录入口（组件行 `dsh-oh-login-hider`）
+### 3. 隐藏登录入口
 
 以**对称开关代理**的方式隐藏/恢复侧栏底部「更多」菜单里的「登录」项：
 
 - **本组件开启** → 按依赖序禁用宿主账号插件组：先禁 `ui-account-notifications`，再禁 `ui-settings-account`（账号菜单、登录、意见反馈、设置里的账号页、欠费提醒）；侧栏自动回退为普通「设置」按钮
 - **本组件关闭** → 按反序自动恢复宿主账号插件组：先启 `ui-settings-account`，再启 `ui-account-notifications`，侧栏「更多」菜单与「登录」入口立即回来
-- **整包禁用 / 卸载** → 若关闭或卸载 `@local/dsh-oh` 时本组件原本处于开启状态，也会自动恢复宿主账号插件组
+- **整包禁用 / 卸载** → 若关闭或卸载本插件时本组件原本处于开启状态，也会自动恢复宿主账号插件组
 
 这里的「登录」指 DeepSeek 模型账号凭据登录，与 Web 会话登录无关。该菜单由宿主 `settings-account` 以 portal 渲染、不挂任何插件 slot，宿主也未提供单项开关，因此直接通过 `pluginManager` 翻转这些插件行。
 
@@ -39,7 +39,7 @@
 - **冷启动对账**：容器重启或安装后首次激活时，把账号插件组收敛到与组件开关一致的状态
 - 其它依赖已核对：聊天主界面不依赖它；朗读 / 语音输入对它的 `accountSignIn` 是可选注入，缺失即跳过、不报错
 
-### 4. 消息编辑与重试（组件行 `dsh-oh-message-retry`）
+### 4. 消息编辑与重试
 
 在聊天主界面的**上一轮**用户消息操作行增加「编辑」、**上一轮**助手回复操作行增加「重试」，可修改后重发或重新生成回答；消息发送/生成进行中两个按钮均禁用。
 
