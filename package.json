@@ -4,6 +4,26 @@
   "private": true,
   "type": "module",
   "description": "小鲸鱼大修 — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、隐藏登录入口，功能点各自独立成组件、可单独开关。",
+  "license": "MIT",
+  "author": "Hyizhou (https://github.com/hyizhou)",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "skill-manager",
+    "float-monitor",
+    "system-monitor",
+    "message-edit",
+    "message-retry"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hyizhou/dsh-whale-overhaul.git"
+  },
+  "homepage": "https://github.com/hyizhou/dsh-whale-overhaul#readme",
+  "bugs": {
+    "url": "https://github.com/hyizhou/dsh-whale-overhaul/issues"
+  },
   "exports": {
     ".": "./index.js",
     "./skill-manager": "./features/skill-manager/host.js",
@@ -29,7 +49,9 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "README.md",
+    "LICENSE"
   ],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
