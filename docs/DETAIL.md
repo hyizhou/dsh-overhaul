@@ -62,19 +62,35 @@
 - 配置：`enableEdit`（bool，默认 true）、`enableRetry`（bool，默认 true）
 - Client slot：`dsh-overhaul-message-retry-edit`（用户消息「编辑」按钮）、`dsh-overhaul-message-retry-retry`（助手回复「重试」按钮）；locale 命名空间 `message-retry`（`ctx.locale.bind`），UI 词典内联于 client.js；`features/message-retry/locale/*.json` 仅含组件 meta
 
+### 5. 个性化
+
+在设置面板左侧导航新增「个性化」页，直接编辑 DSH 的**全局指令文件** `$DSH_HOME/AGENTS.md`（未设置 `$DSH_HOME` 时为 `~/.dsh/AGENTS.md`）。这份文件由宿主 `dsh-agent-instructions` 在每个会话的首次请求时注入（界面里看到的 "Instructions from: $DSH_HOME/AGENTS.md"），对所有工作区生效。
+
+- **不自动保存**：编辑框里的内容只是草稿，只有点击「保存」（或 Ctrl/⌘ + S）才会写入磁盘；「撤销修改」放弃草稿回到已加载的文件内容
+- **切页不丢草稿**：在设置里切到别的页再切回来，未保存的草稿仍在；有未保存修改时刷新 / 关闭页面会弹出浏览器确认
+- **并发保护**：加载时记下文件版本（mtime + 字节数），保存时带上；若文件在此期间被外部改动（别的编辑器、agent 的 write/edit 工具），返回 409 并提示「重新加载」或「仍要保存（覆盖外部修改）」，**绝不静默覆盖**
+- **原子写入**：先写同目录临时文件再 rename 覆盖，不会留下半写的 AGENTS.md；文件不存在时首次保存自动创建
+- **生效时机**（宿主行为，本组件不额外注入）：保存后**新会话**立即使用新内容；**已打开的会话**没有文件监视器，要等该会话下一次 `read` / `write` / `edit` 工具调用后才会刷新
+- 界面显示文件路径（符号化 `$DSH_HOME/AGENTS.md`，不暴露绝对路径）、当前字节数与指令预算；超过预算（默认 65536 字节，与 dsh-base 给 `agent-instructions` 的 `maxBytes` 一致）时标黄提示——超出部分在会话中会被宿主截断
+- Host 路由（登录态，默认 `auth: required`）：`GET/HEAD /api/personalization/agents-md` 读取快照、`PUT /api/personalization/agents-md` 写入（body `{ content, expectedRevision? }`）；单次内容上限 1 MiB
+- 本组件刻意不注册任何面向模型的工具
+- 配置：`budgetBytes`（整数，默认 65536，≥1024；仅用于界面的预算提示）
+- Client slot：`settings.section`（id `dsh-overhaul-personalization`，order 12，排在「模型」与「插件」之间）与 `settings.section.icon`（同 id）；locale 命名空间 `personalization`，UI 词典内联于 client.js
+
 ## 开关方式
 
 - **插件详情页**：「包含的组件」按行开关（推荐）。
-- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-overhaul-skill-manager` / `include:dsh-overhaul-float-monitor` / `include:dsh-overhaul-login-hider`）+ `enabled`。
+- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-overhaul-skill-manager` / `include:dsh-overhaul-float-monitor` / `include:dsh-overhaul-login-hider` / `include:dsh-overhaul-message-retry` / `include:dsh-overhaul-personalization`）+ `enabled`。
 - **用户补丁层**：覆盖对应行的 `disabled` 或 `config`。
 
-Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/message-retry/config`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测）。
+Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/message-retry/config`、`/api/personalization/agents-md`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测）。
 
 ## 数据通道
 
 - `/skill-manager/*` → 技能管理路由（登录态）
 - `GET /api/float-monitor/snapshot` → 最新快照 + 历史环形缓冲（匿名路由，供浮窗轮询）
 - `GET /api/message-retry/config` → `{ enableEdit, enableRetry }`（匿名路由，HEAD 探测用）
+- `GET/HEAD/PUT /api/personalization/agents-md` → 全局 `AGENTS.md` 快照 / 写入（登录态；HEAD 探测用）
 
 ## 目录结构
 
@@ -88,7 +104,8 @@ dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 │   ├── skill-manager/       ← host.js + locale/ + icon.svg
 │   ├── float-monitor/       ← host.js + locale/ + icon.svg
 │   ├── login-hider/         ← host.js + sync.js + locale/ + icon.svg
-│   └── message-retry/       ← host.js（仅配置路由，UI 在 client.js）+ locale/ + icon.svg
+│   ├── message-retry/       ← host.js（仅配置路由，UI 在 client.js）+ locale/ + icon.svg
+│   └── personalization/     ← host.js（AGENTS.md 读写路由，UI 在 client.js）+ locale/ + icon.svg
 ├── locale/                  ← 包级标题 / 描述 / 详情页指针
 ├── docs/DETAIL.md           ← 插件详情页文档
 └── scripts/validate.js      ← 安装前校验脚本

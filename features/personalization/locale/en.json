@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Personalization",
+    "description": "Adds a Personalization page to Settings for editing the DSH global instruction file $DSH_HOME/AGENTS.md directly. Nothing is written until you click Save; new sessions pick the change up immediately and existing sessions refresh after their next file read or write."
+  }
+}

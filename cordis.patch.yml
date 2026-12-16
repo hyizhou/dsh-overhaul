@@ -31,3 +31,6 @@
       config:
         enableEdit: true
         enableRetry: true
+    - id: dsh-overhaul-personalization
+      name: 'dsh-overhaul/personalization'
+      config: {}

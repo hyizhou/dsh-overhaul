@@ -3,7 +3,7 @@
   "version": "1.0.1",
   "private": true,
   "type": "module",
-  "description": "小鲸鱼大修 — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、隐藏登录入口，功能点各自独立成组件、可单独开关。",
+  "description": "小鲸鱼大修 — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、隐藏登录入口、消息编辑与重试、个性化（全局 AGENTS.md 编辑），功能点各自独立成组件、可单独开关。",
   "license": "MIT",
   "author": "Hyizhou (https://github.com/hyizhou)",
   "keywords": [
@@ -14,7 +14,9 @@
     "float-monitor",
     "system-monitor",
     "message-edit",
-    "message-retry"
+    "message-retry",
+    "personalization",
+    "agents-md"
   ],
   "repository": {
     "type": "git",
@@ -38,6 +40,9 @@
     "./message-retry": "./features/message-retry/host.js",
     "./message-retry/locale/*.json": "./features/message-retry/locale/*.json",
     "./message-retry/icon": "./features/message-retry/icon.svg",
+    "./personalization": "./features/personalization/host.js",
+    "./personalization/locale/*.json": "./features/personalization/locale/*.json",
+    "./personalization/icon": "./features/personalization/icon.svg",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"

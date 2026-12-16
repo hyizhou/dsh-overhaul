@@ -9,6 +9,8 @@
  * Client 周期期探测各功能点的 Host 路由是否存活：
  *   - /skill-manager/list            存活 → 挂载侧栏“技能”面板图标 + 主栏管理面板
  *   - /api/float-monitor/snapshot    存活 → 挂载 shell.overlay 半透明资源胶囊浮窗
+ *   - /api/message-retry/config      存活 → 上一轮消息加「编辑」/「重试」按钮
+ *   - /api/personalization/agents-md 存活 → 设置导航加「个性化」页（编辑全局 AGENTS.md）
  * （Login Hider 为纯 Host 侧功能点，无需 Client 探测——
  *   它的宿主插件翻转由包根 index.js 挂载的 features/login-hider/sync.js
  *   监听 plugin-manager/operation 完成，不再依赖浏览器页面）
@@ -2608,6 +2610,459 @@ window.__ModuleLoader__.load({
       register: registerMessageRetryUI,
     };
     }), // ← messageRetry
+
+    // ══════════════════════════════════════════════════════════════
+    // Section 5: Personalization（设置 → 个性化：编辑全局 AGENTS.md）
+    // ================================================================
+
+    personalization: defineFeature('personalization', function () {
+    const PZ_API = '/api/personalization/agents-md';
+    const NS = 'personalization';
+    const SECTION_ID = 'dsh-overhaul-personalization';
+
+    const pzZh = {
+      navTitle: '个性化',
+      title: '个性化',
+      intro: '编辑 DSH 的全局指令文件。每个会话开始时都会把它注入给模型，对所有工作区生效。',
+      fileLabel: '文件',
+      fileMissing: '文件尚不存在，首次保存时自动创建。',
+      budget: '指令预算 {budget} 字节',
+      overBudget: '已超出 {budget} 字节预算，超出部分在会话中会被截断。',
+      bytes: '{bytes} 字节',
+      loading: '正在读取文件…',
+      loadFailed: '读取失败：{error}',
+      unsaved: '有未保存的修改',
+      inSync: '与文件一致',
+      saved: '已保存',
+      saveFailed: '保存失败：{error}',
+      conflict: '文件在编辑期间被外部修改，为避免静默覆盖，本次未保存。',
+      conflictCurrent: '磁盘上的文件现在是 {bytes} 字节，修改于 {time}。',
+      reload: '重新加载',
+      reloadConfirm: '重新加载会丢弃当前未保存的修改，是否继续？',
+      overwrite: '仍要保存（覆盖外部修改）',
+      revert: '撤销修改',
+      save: '保存',
+      saving: '保存中…',
+      shortcutHint: 'Ctrl/⌘ + S 保存',
+      editorLabel: '全局指令 AGENTS.md 内容',
+      effectHint: '只在点击「保存」时写入，不会自动保存。保存后对新会话立即生效；已打开的会话会在下一次读写文件后刷新。',
+    };
+    const pzEn = {
+      navTitle: 'Personalization',
+      title: 'Personalization',
+      intro: 'Edit the DSH global instruction file. It is injected into every session when the session starts and applies to all workspaces.',
+      fileLabel: 'File',
+      fileMissing: 'The file does not exist yet; it is created on the first save.',
+      budget: 'Instruction budget {budget} bytes',
+      overBudget: 'Over the {budget}-byte budget; the excess is truncated inside sessions.',
+      bytes: '{bytes} bytes',
+      loading: 'Loading file…',
+      loadFailed: 'Failed to load: {error}',
+      unsaved: 'Unsaved changes',
+      inSync: 'In sync with the file',
+      saved: 'Saved',
+      saveFailed: 'Save failed: {error}',
+      conflict: 'The file was modified elsewhere while you were editing. Nothing was saved to avoid a silent overwrite.',
+      conflictCurrent: 'The file on disk is now {bytes} bytes, modified at {time}.',
+      reload: 'Reload',
+      reloadConfirm: 'Reloading discards your unsaved changes. Continue?',
+      overwrite: 'Save anyway (overwrite external changes)',
+      revert: 'Discard changes',
+      save: 'Save',
+      saving: 'Saving…',
+      shortcutHint: 'Ctrl/⌘ + S to save',
+      editorLabel: 'Global instruction AGENTS.md content',
+      effectHint: 'Nothing is written until you click Save. New sessions pick the change up immediately; open sessions refresh after their next file read or write.',
+    };
+
+    /**
+     * 跨页面切换保留的草稿（设置导航切到别的页再切回来不丢）。
+     * text === null 表示没有未保存修改；baseRevision 是草稿基于的文件版本。
+     */
+    const draftBox = { text: null, baseRevision: null };
+
+    // ── 样式（一次性注入，主题 token 与官方设置页对齐）──────────
+
+    const PZ_CSS = `
+ .ohpz-section{display:flex;flex-direction:column;gap:24px;width:100%;min-width:0;max-width:760px;padding:8px 0;color:var(--dsw-alias-label-primary)}
+ .ohpz-title{margin:0;font-size:18px;line-height:28px;font-weight:500}
+ .ohpz-intro{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-tertiary)}
+ .ohpz-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
+ .ohpz-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+ .ohpz-meta code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--dsw-alias-label-primary)}
+ .ohpz-warn{color:var(--dsw-alias-state-warn-label)}
+ .ohpz-editor{box-sizing:border-box;width:100%;min-height:320px;max-height:60vh;resize:vertical;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:2}
+ .ohpz-editor:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
+ .ohpz-foot{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+ .ohpz-status{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+ .ohpz-status[data-dirty]{color:var(--dsw-alias-state-warn-label)}
+ .ohpz-status[data-saved]{color:var(--dsw-alias-state-success-primary)}
+ .ohpz-status[data-error]{color:var(--dsw-alias-state-error-primary)}
+ .ohpz-actions{display:flex;gap:8px;margin-left:auto}
+ .ohpz-btn{padding:5px 14px;border-radius:var(--dsw-radius-sm,6px);border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
+ @media(hover:hover){.ohpz-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}
+ .ohpz-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+ .ohpz-btn:disabled{opacity:.5;cursor:default}
+ .ohpz-btn-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-on-color,#fff)}
+ @media(hover:hover){.ohpz-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-on-color,#fff);filter:brightness(1.08)}}
+ .ohpz-conflict{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-module-platform);font-size:12px;line-height:18px;color:var(--dsw-alias-state-warn-label)}
+.ohpz-conflict-current{color:var(--dsw-alias-label-secondary)}
+ .ohpz-conflict-actions{display:flex;gap:8px;flex-wrap:wrap}
+ .ohpz-hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+ .ohpz-state{padding:24px 0;text-align:center;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
+ .ohpz-state-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}
+ `;
+
+    /** 注入一次样式；返回清理函数。 */
+    function pzInjectStyle() {
+      const el = document.createElement('style');
+      el.setAttribute('data-dsh-overhaul', 'personalization');
+      el.textContent = PZ_CSS;
+      document.head.appendChild(el);
+      return function () { el.remove(); };
+    }
+
+    // ── 导航图标（settings.section.icon，id 与 section 一致）──────
+
+    function PzNavIcon(props) {
+      const size = typeof props.size === 'number' ? props.size : 16;
+      return h('svg', {
+        viewBox: '0 0 24 24', width: size, height: size, fill: 'none',
+        'aria-hidden': true, style: { display: 'block' },
+      },
+        // 文档
+        h('path', {
+          d: 'M6 3h8l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
+          stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linejoin': 'round',
+        }),
+        h('path', { d: 'M14 3v4h4', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }),
+        h('path', { d: 'M8.5 12h5M8.5 15.5h3', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' }),
+        // 星芒
+        h('path', {
+          d: 'M18.2 13.6l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z',
+          fill: 'currentColor', stroke: 'none',
+        }));
+    }
+
+    // ── 设置页：全局 AGENTS.md 编辑器 ─────────────────────────────
+
+    /** UTF-8 字节数（与 Host 的 Buffer.byteLength 口径一致）。 */
+    function pzByteLength(text) {
+      return new TextEncoder().encode(text).length;
+    }
+
+    /** 把 Host 的 revision（"<mtimeMs>-<size>"）讲成人话；解析不了就只说字节数。 */
+    function pzDescribeSnapshot(snapshot, t) {
+      if (!snapshot) return '';
+      const bytes = typeof snapshot.bytes === 'number' ? snapshot.bytes : null;
+      const matched = typeof snapshot.revision === 'string' ? /^(\d+)-(\d+)$/.exec(snapshot.revision) : null;
+      if (matched) {
+        let time;
+        try { time = new Date(Number(matched[1])).toLocaleString(); } catch (error) { time = matched[1]; }
+        return t('conflictCurrent', { bytes: bytes === null ? Number(matched[2]) : bytes, time: time });
+      }
+      return bytes === null ? '' : t('bytes', { bytes: bytes });
+    }
+
+    function PersonalizationSection(props) {
+      const t = props.t;
+
+      /** 最近一次从 Host 拿到的文件快照。 */
+      const serverRef = useRef(null);
+      const [server, setServer] = useState(null);
+      const [draft, setDraft] = useState(function () { return draftBox.text; });
+      const [status, setStatus] = useState('loading'); // loading | ready | error
+      const [loadError, setLoadError] = useState('');
+      const [saving, setSaving] = useState(false);
+      const [conflict, setConflict] = useState(null);  // 409 时的最新快照
+      const [notice, setNotice] = useState(null);      // { kind: 'saved'|'error', text }
+      const mountedRef = useRef(true);
+      useEffect(function () {
+        mountedRef.current = true;
+        return function () { mountedRef.current = false; };
+      }, []);
+
+      const load = useCallback(async function () {
+        setStatus('loading');
+        setLoadError('');
+        try {
+          const res = await fetch(PZ_API, { cache: 'no-store' });
+          const data = await res.json().catch(function () { return null; });
+          if (!res.ok || !data || data.ok !== true) {
+            throw new Error((data && data.error) || ('HTTP ' + res.status));
+          }
+          if (!mountedRef.current) return;
+          serverRef.current = data;
+          setServer(data);
+          // 有保留的草稿则继续编辑草稿（外部改动在保存时以 409 提示）。
+          if (draftBox.text === null) setDraft(data.content);
+          setStatus('ready');
+        } catch (error) {
+          if (!mountedRef.current) return;
+          setLoadError((error && error.message) || String(error));
+          setStatus('error');
+        }
+      }, []);
+
+      useEffect(function () { void load(); }, [load]);
+
+      const dirty = status === 'ready' && draft !== null && draft !== server.content;
+      const draftBytes = draft === null ? 0 : pzByteLength(draft);
+      const budget = server && typeof server.budgetBytes === 'number' ? server.budgetBytes : 65536;
+      const overBudget = draftBytes > budget;
+
+      const onChange = function (e) {
+        const next = e.target.value;
+        if (draftBox.baseRevision === null && server) draftBox.baseRevision = server.revision;
+        draftBox.text = next === server.content ? null : next;
+        setDraft(next);
+        setNotice(null);
+      };
+
+      /** 写入磁盘。force=true 跳过并发检查（用户在冲突提示里明确选择覆盖）。 */
+      const save = useCallback(async function (force) {
+        if (saving || status !== 'ready' || draft === null || server === null) return;
+        // 冲突未决时只接受明确点击的「仍要保存」，Ctrl/⌘+S 不绕过。
+        if (!force && conflict) return;
+        if (!force && !dirty) return;
+        setSaving(true);
+        setNotice(null);
+        try {
+          const body = { content: draft };
+          if (!force) body.expectedRevision = draftBox.baseRevision || server.revision;
+          const res = await fetch(PZ_API, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            body: JSON.stringify(body),
+          });
+          const data = await res.json().catch(function () { return null; });
+          if (!mountedRef.current) return;
+          if (res.status === 409) {
+            setConflict((data && data.current) || null);
+            return;
+          }
+          if (!res.ok || !data || data.ok !== true) {
+            throw new Error((data && data.error) || ('HTTP ' + res.status));
+          }
+          serverRef.current = data;
+          setServer(data);
+          setDraft(data.content);
+          setConflict(null);
+          draftBox.text = null;
+          draftBox.baseRevision = null;
+          setNotice({ kind: 'saved', text: t('saved') });
+        } catch (error) {
+          if (!mountedRef.current) return;
+          setNotice({ kind: 'error', text: t('saveFailed', { error: (error && error.message) || String(error) }) });
+        } finally {
+          if (mountedRef.current) setSaving(false);
+        }
+      }, [saving, status, draft, server, dirty, conflict, t]);
+
+      /** 放弃修改，回到当前已加载的文件内容。 */
+      const revert = function () {
+        draftBox.text = null;
+        draftBox.baseRevision = null;
+        setDraft(server.content);
+        setConflict(null);
+        setNotice(null);
+      };
+
+      /** 从磁盘重新读取（有未保存修改时先确认）。 */
+      const reload = function () {
+        if (dirty && !window.confirm(t('reloadConfirm'))) return;
+        draftBox.text = null;
+        draftBox.baseRevision = null;
+        setDraft(null);
+        setConflict(null);
+        setNotice(null);
+        void load();
+      };
+
+      const onKeyDown = function (e) {
+        // Ctrl/⌘+S：显式保存（本页唯一的写入入口）。
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 's') {
+          e.preventDefault();
+          void save(false);
+          return;
+        }
+        // 有选区时 Tab 在选区处插入制表符（缩进多行）；光标折叠时放行，
+        // 让键盘用户能 Tab 出编辑器（Shift+Tab 始终放行）。
+        if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+          && e.target && e.target.selectionStart !== e.target.selectionEnd) {
+          const ta = e.target;
+          const start = ta.selectionStart;
+          const end = ta.selectionEnd;
+          const next = ta.value.slice(0, start) + '\t' + ta.value.slice(end);
+          e.preventDefault();
+          onChange({ target: { value: next } });
+          // 受控值更新后再恢复光标。
+          requestAnimationFrame(function () {
+            ta.selectionStart = ta.selectionEnd = start + 1;
+          });
+        }
+      };
+
+      // ── 渲染 ───────────────────────────────────────────────────
+
+      let statusText;
+      let statusKind = '';
+      if (status === 'ready') {
+        if (notice) {
+          statusText = notice.text;
+          statusKind = notice.kind === 'saved' ? 'saved' : 'error';
+        } else if (conflict) {
+          statusText = t('unsaved');
+          statusKind = 'dirty';
+        } else if (dirty) {
+          statusText = t('unsaved');
+          statusKind = 'dirty';
+        } else {
+          statusText = t('inSync');
+        }
+      }
+
+      let body;
+      if (status === 'loading') {
+        body = h('div', { className: 'ohpz-state', role: 'status' }, t('loading'));
+      } else if (status === 'error') {
+        body = h('div', { className: 'ohpz-state', role: 'alert' },
+          t('loadFailed', { error: loadError }),
+          h('div', { className: 'ohpz-state-actions' },
+            h('button', { type: 'button', className: 'ohpz-btn', onClick: reload }, t('reload'))));
+      } else {
+        const meta = [];
+        if (server.display) {
+          meta.push(h('span', { key: 'file' }, t('fileLabel'), ' ', h('code', null, server.display)));
+        }
+        meta.push(h('span', { key: 'bytes' }, t('bytes', { bytes: draftBytes })));
+        if (overBudget) {
+          meta.push(h('span', { key: 'budget', className: 'ohpz-warn', role: 'alert' }, t('overBudget', { budget: budget })));
+        } else {
+          meta.push(h('span', { key: 'budget' }, t('budget', { budget: budget })));
+        }
+        if (!server.exists) {
+          meta.push(h('span', { key: 'missing', className: 'ohpz-warn' }, t('fileMissing')));
+        }
+
+        body = h('div', { className: 'ohpz-card' },
+          h('div', { className: 'ohpz-meta' }, meta),
+          h('textarea', {
+            className: 'ohpz-editor',
+            value: draft,
+            onChange: onChange,
+            onKeyDown: onKeyDown,
+            spellCheck: false,
+            'aria-label': t('editorLabel'),
+            readOnly: saving,
+          }),
+          conflict
+            ? h('div', { className: 'ohpz-conflict', role: 'alert' },
+                h('div', null, t('conflict')),
+                pzDescribeSnapshot(conflict, t)
+                  ? h('div', { className: 'ohpz-conflict-current' }, pzDescribeSnapshot(conflict, t))
+                  : null,
+                h('div', { className: 'ohpz-conflict-actions' },
+                  h('button', { type: 'button', className: 'ohpz-btn', disabled: saving, onClick: reload }, t('reload')),
+                  h('button', { type: 'button', className: 'ohpz-btn', disabled: saving, onClick: function () { void save(true); } }, t('overwrite'))))
+            : null,
+          h('div', { className: 'ohpz-foot' },
+            h('span', {
+              className: 'ohpz-status',
+              'data-dirty': statusKind === 'dirty' || undefined,
+              'data-saved': statusKind === 'saved' || undefined,
+              'data-error': statusKind === 'error' || undefined,
+              'aria-live': 'polite',
+            }, statusText, dirty && !conflict ? h('span', { className: 'ohpz-shortcut' }, ' · ', t('shortcutHint')) : null),
+            h('div', { className: 'ohpz-actions' },
+              dirty
+                ? h('button', { type: 'button', className: 'ohpz-btn', disabled: saving, onClick: revert }, t('revert'))
+                : null,
+              h('button', {
+                type: 'button',
+                className: 'ohpz-btn ohpz-btn-primary',
+                // 冲突时主按钮停用：覆盖或放弃只能在冲突提示里二选一。
+                disabled: saving || !dirty || !!conflict,
+                onClick: function () { void save(false); },
+              }, saving ? t('saving') : t('save')))));
+      }
+
+      return h('div', { className: 'ohpz-section' },
+        h('h2', { className: 'ohpz-title' }, t('title')),
+        h('p', { className: 'ohpz-intro' }, t('intro')),
+        body,
+        status === 'ready' ? h('p', { className: 'ohpz-hint' }, t('effectHint')) : null,
+      );
+    }
+
+    // ── 注册 + 探测 ─────────────────────────────────────────────
+
+    /** 注册「个性化」设置页。返回卸载函数（同步）。 */
+    function registerPersonalizationUI(ctx) {
+      const disposes = [];
+      const keep = function (fn, label) {
+        try {
+          const off = ctx.effect(fn, label);
+          if (typeof off === 'function') disposes.push(off);
+          else if (off && typeof off.dispose === 'function') disposes.push(function () { off.dispose(); });
+        } catch (error) {
+          console.warn('[dsh-overhaul] personalization effect 注册失败:', label, error);
+        }
+      };
+
+      const t = ctx.locale.bind(NS);
+
+      keep(function () { return ctx.locale.register(NS, { zh: pzZh, en: pzEn }); },
+        'dsh-overhaul: personalization dictionaries');
+      disposes.push(pzInjectStyle());
+
+      // 有未保存修改时拦截刷新/关闭页面（切换设置页不会卸载页面，草稿会保留）。
+      const onBeforeUnload = function (e) {
+        if (draftBox.text === null) return;
+        e.preventDefault();
+        e.returnValue = '';
+      };
+      window.addEventListener('beforeunload', onBeforeUnload);
+      disposes.push(function () { window.removeEventListener('beforeunload', onBeforeUnload); });
+
+      keep(function () {
+        return ctx.slots.inject('settings.section', function () {
+          return ctx.slots.register({
+            name: 'settings.section',
+            id: SECTION_ID,
+            // 官方页：账号 -10、通用 0、模型 10、插件 15、agent-presets 20；
+            // 本页排在「模型」与「插件」之间。
+            order: 12,
+            label: function () { return t('navTitle'); },
+            locale: NS,
+            inject: function () { return { t: t }; },
+          }, PersonalizationSection);
+        });
+      }, 'dsh-overhaul: personalization settings section');
+
+      keep(function () {
+        return ctx.slots.inject('settings.section.icon', function () {
+          return ctx.slots.register({
+            name: 'settings.section.icon',
+            id: SECTION_ID,
+            locale: NS,
+          }, PzNavIcon);
+        });
+      }, 'dsh-overhaul: personalization settings icon');
+
+      return function () {
+        while (disposes.length) {
+          const off = disposes.pop();
+          try { off(); } catch (error) { console.warn('[dsh-overhaul] personalization 卸载失败:', error); }
+        }
+      };
+    }
+
+    return {
+      probe: PZ_API,
+      register: registerPersonalizationUI,
+    };
+    }), // ← personalization
 
     }; // ← FEATURES
 
