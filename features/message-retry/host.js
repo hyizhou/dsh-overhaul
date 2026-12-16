@@ -49,7 +49,7 @@ export const Config = {
 };
 
 /**
- * 插件入口（子路径插件 @local/dsh-oh/message-retry）。
+ * 插件入口（子路径插件 dsh-overhaul/message-retry）。
  * config 由本行 Config 校验解析：{ enableEdit, enableRetry }
  */
 export function apply(ctx, config) {
@@ -88,7 +88,7 @@ export function apply(ctx, config) {
             );
           },
         }),
-      'dsh-oh/message-retry: config route',
+      'dsh-overhaul/message-retry: config route',
     );
   });
 }

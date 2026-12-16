@@ -8,20 +8,20 @@
 
 | 行 id | 子路径插件 | 说明 | 来源 |
 | --- | --- | --- | --- |
-| `dsh-oh` | `@local/dsh-oh`（包根） | **不是功能点**：client.js 发现锚点（DSH client-modules 只从裸包名行发现前端）+ Login Hider 协调器宿主。**不可删、不可关** | — |
-| `dsh-oh-skill-manager` | `@local/dsh-oh/skill-manager` | 技能面板 UI + HTTP 路由 | 原 `@local/skill-manager` |
-| `dsh-oh-float-monitor` | `@local/dsh-oh/float-monitor` | 采样路由 + 胶囊浮窗 UI | 原 `@local/dsh-float-monitor` |
-| `dsh-oh-login-hider` | `@local/dsh-oh/login-hider` | 对称开关代理：开 → 禁用宿主账号插件组；关 / 整包禁用 → 自动恢复 | 新增 |
-| `dsh-oh-message-retry` | `@local/dsh-oh/message-retry` | 上一轮消息加「编辑」/「重试」，经 forkSession 重新发送或无痕重生成 | 新增 |
+| `dsh-overhaul` | `dsh-overhaul`（包根） | **不是功能点**：client.js 发现锚点（DSH client-modules 只从裸包名行发现前端）+ Login Hider 协调器宿主。**不可删、不可关** | — |
+| `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` | 技能面板 UI + HTTP 路由 | 原 `@local/skill-manager` |
+| `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 采样路由 + 胶囊浮窗 UI | 原 `@local/dsh-float-monitor` |
+| `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` | 对称开关代理：开 → 禁用宿主账号插件组；关 / 整包禁用 → 自动恢复 | 新增 |
+| `dsh-overhaul-message-retry` | `dsh-overhaul/message-retry` | 上一轮消息加「编辑」/「重试」，经 forkSession 重新发送或无痕重生成 | 新增 |
 
 Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由，路由出现 / 消失时自动挂载 / 卸载界面，无需刷新页面。Login Hider 为纯 Host 侧功能，由包根挂载的 `features/login-hider/sync.js` 监听 `plugin-manager/operation` 对称翻转宿主账号插件组。
 
-除 GUI 外还可用 `plugin_manager` 的 `set_plugin`（entryId 带 `include:` 前缀，如 `include:dsh-oh-float-monitor`）与 `enabled`，或在用户补丁层覆盖对应行的 `disabled` / `config`。
+除 GUI 外还可用 `plugin_manager` 的 `set_plugin`（entryId 带 `include:` 前缀，如 `include:dsh-overhaul-float-monitor`）与 `enabled`，或在用户补丁层覆盖对应行的 `disabled` / `config`。
 
 ## 目录结构
 
 ```
-dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
+dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 ├── package.json               ← 包清单（每个功能点一个子路径插件 + locale + icon）
 ├── cordis.patch.yml           ← 包根行 + 4 行组件及默认配置
 ├── index.js                   ← 包根：client.js 发现锚点 + Login Hider 协调器
@@ -43,7 +43,7 @@ dsh_oh/                        ← 本目录即插件包 @local/dsh-oh
 1. **先查重**（见 AGENTS.md 工作规则）：确认 DSH 已有插件没有类似功能，避免重复开发。
 2. 新建 `features/<name>/host.js`，导出 `Config`（`~standard` 校验）与 `apply(ctx, config)`，内部用 `ctx.effect` / `ctx.inject([...], cb)` 注册资源。
 3. 配套 `locale/{en,zh}.json`（组件标题 / 描述）与 `icon.svg`。
-4. `cordis.patch.yml` 增加一行组件（`id: dsh-oh-<name>`、`name: '@local/dsh-oh/<name>'`、`config` 默认值）。**不要动第一行裸包名行 `id: dsh-oh`**——它是 client-modules 发现 client.js 的唯一锚点。
+4. `cordis.patch.yml` 增加一行组件（`id: dsh-overhaul-<name>`、`name: 'dsh-overhaul/<name>'`、`config` 默认值）。**不要动第一行裸包名行 `id: dsh-overhaul`**——它是 client-modules 发现 client.js 的唯一锚点。
 5. `package.json` 的 `exports` 暴露 `./<name>`、`./<name>/locale/*.json`、`./<name>/icon`；若需要 Client UI，在 `client.js` 的 `FEATURES` 表追加一项 `defineFeature` 闭包（返回 `{ probe, register(ctx) }`），对账循环会自动纳入。
 6. 更新 `docs/DETAIL.md`、`README.md`；`node scripts/validate.js` 通过后安装验证。
 

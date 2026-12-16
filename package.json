@@ -1,5 +1,5 @@
 {
-  "name": "@local/dsh-oh",
+  "name": "dsh-overhaul",
   "version": "1.0.1",
   "private": true,
   "type": "module",
@@ -18,11 +18,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hyizhou/dsh-whale-overhaul.git"
+    "url": "git+https://github.com/hyizhou/dsh-overhaul.git"
   },
-  "homepage": "https://github.com/hyizhou/dsh-whale-overhaul#readme",
+  "homepage": "https://github.com/hyizhou/dsh-overhaul#readme",
   "bugs": {
-    "url": "https://github.com/hyizhou/dsh-whale-overhaul/issues"
+    "url": "https://github.com/hyizhou/dsh-overhaul/issues"
   },
   "exports": {
     ".": "./index.js",

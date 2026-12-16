@@ -1,30 +1,30 @@
-# dsh-oh —— 单插件多功能点：每个功能点一行组件，在插件详情页
+# dsh-overhaul —— 单插件多功能点：每个功能点一行组件，在插件详情页
 # 「包含的组件」中各自拥有独立开关（也可在下方 config 中改参数）。
 #
-# 第一行必须是裸包名 @local/dsh-oh：DSH 的 client-modules 只从「行名恰为
+# 第一行必须是裸包名 dsh-overhaul：DSH 的 client-modules 只从「行名恰为
 # 裸包名」的 Loader 行发现包的 client.js（exactPackageSpecifier 对子路径行
 # 返回 undefined、静默跳过）。没有这一行，整个包的前端 UI 都不会下发。
 # 它指向包根 index.js（空操作占位），不挂载任何行为。
 - insert:
-    - id: dsh-oh
-      name: '@local/dsh-oh'
+    - id: dsh-overhaul
+      name: 'dsh-overhaul'
       config: {}
-    - id: dsh-oh-skill-manager
-      name: '@local/dsh-oh/skill-manager'
+    - id: dsh-overhaul-skill-manager
+      name: 'dsh-overhaul/skill-manager'
       config: {}
-    - id: dsh-oh-float-monitor
-      name: '@local/dsh-oh/float-monitor'
+    - id: dsh-overhaul-float-monitor
+      name: 'dsh-overhaul/float-monitor'
       config:
         sampleIntervalMs: 2000
         historyPoints: 90
         showDisk: true
         showNetwork: true
         showTemperature: true
-    - id: dsh-oh-login-hider
-      name: '@local/dsh-oh/login-hider'
+    - id: dsh-overhaul-login-hider
+      name: 'dsh-overhaul/login-hider'
       config: {}
-    - id: dsh-oh-message-retry
-      name: '@local/dsh-oh/message-retry'
+    - id: dsh-overhaul-message-retry
+      name: 'dsh-overhaul/message-retry'
       config:
         enableEdit: true
         enableRetry: true

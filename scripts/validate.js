@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * validate.js — 校验 dsh-oh 插件包（本目录）安装前的完整性。
+ * validate.js — 校验 dsh-overhaul 插件包（本目录）安装前的完整性。
  *
  * Usage:
  *   node scripts/validate.js [plugin-directory]   # 缺省为本脚本所在项目根
  *
  * 检查项：
  *   1. package.json 必填字段 / exports / files / engines.dsh
- *   2. cordis.patch.yml 四行功能组件（dsh-oh-skill-manager / dsh-oh-float-monitor / dsh-oh-login-hider / dsh-oh-message-retry）
+ *   2. cordis.patch.yml 四行功能组件（dsh-overhaul-skill-manager / dsh-overhaul-float-monitor / dsh-overhaul-login-hider / dsh-overhaul-message-retry）
  *   3. locale/en.json、locale/zh.json 及各功能点 locale 的 meta 字段
  *   4. 包图标与各功能点图标有效且 ≤ 256 KiB
  *   5. docs/DETAIL.md 存在（meta.detail 指向）
@@ -51,7 +51,7 @@ function checkNoPlaceholders(path, content) {
 
 /** 语法检查：ESM 复制为 .mjs、脚本复制为 .cjs 后交给 node --check。 */
 function checkSyntax(path, kind) {
-  const tempDir = mkdtempSync(join(tmpdir(), 'dsh-oh-check-'));
+  const tempDir = mkdtempSync(join(tmpdir(), 'dsh-overhaul-check-'));
   const tempFile = join(tempDir, kind === 'esm' ? 'check.mjs' : 'check.cjs');
   copyFileSync(path, tempFile);
   const result = spawnSync(process.execPath, ['--check', tempFile], { encoding: 'utf-8' });
@@ -62,7 +62,7 @@ function checkSyntax(path, kind) {
   }
 }
 
-console.log(`\nValidating dsh-oh bundle: ${dir}\n`);
+console.log(`\nValidating dsh-overhaul bundle: ${dir}\n`);
 
 // ── 1. package.json ────────────────────────────────────────────────
 console.log('── package.json ──');
@@ -135,14 +135,14 @@ if (!existsSync(patchPath)) {
   else ok('has "- insert:" directive');
   // The bare-package-name row is what client-modules uses to discover the
   // package's client.js; subpath rows are silently skipped by it.
-  if (!/- id: dsh-oh\s*\n\s+name: '@local\/dsh-oh'/.test(patch)) {
-    fail('missing bare-package row "id: dsh-oh / name: @local/dsh-oh" (required for client.js discovery)');
-  } else ok('bare-package row: dsh-oh → @local/dsh-oh (client.js discovery anchor)');
-  for (const row of ['dsh-oh-skill-manager', 'dsh-oh-float-monitor', 'dsh-oh-login-hider', 'dsh-oh-message-retry']) {
+  if (!/- id: dsh-overhaul\s*\n\s+name: 'dsh-overhaul'/.test(patch)) {
+    fail('missing bare-package row "id: dsh-overhaul / name: dsh-overhaul" (required for client.js discovery)');
+  } else ok('bare-package row: dsh-overhaul (client.js discovery anchor)');
+  for (const row of ['dsh-overhaul-skill-manager', 'dsh-overhaul-float-monitor', 'dsh-overhaul-login-hider', 'dsh-overhaul-message-retry']) {
     if (!patch.includes(`id: ${row}`)) fail(`missing component row "id: ${row}"`);
     else ok(`component row: ${row}`);
   }
-  if (pkg && !patch.includes(`name: '@local/dsh-oh/`)) fail('rows do not reference @local/dsh-oh/* subpath plugins');
+  if (pkg && !patch.includes(`name: 'dsh-overhaul/`)) fail('rows do not reference dsh-overhaul/* subpath plugins');
   else if (pkg) ok('rows reference subpath plugins of the package');
   checkNoPlaceholders(patchPath, patch);
 }

@@ -431,7 +431,7 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-// ── Feature plugin entry（子路径插件 @local/dsh-oh/skill-manager）──
+// ── Feature plugin entry（子路径插件 dsh-overhaul/skill-manager）──
 
 export const Config = {
   '~standard': {
@@ -523,6 +523,6 @@ export function apply(ctx) {
       });
 
       return () => { for (const fn of off) fn(); };
-    }, 'dsh-oh/skill-manager: routes');
+    }, 'dsh-overhaul/skill-manager: routes');
   });
 }

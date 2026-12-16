@@ -1,5 +1,5 @@
 /**
- * dsh-oh — Client half（合并自 @local/skill-manager 与 @local/dsh-float-monitor）。
+ * dsh-overhaul — Client half（合并自 @local/skill-manager 与 @local/dsh-float-monitor）。
  *
  * 每个功能点是独立的 Loader 行（可在插件详情页「包含的组件」里单独开关）。
  * 宿主限制：一个包只能有一个 client 入口，所以三个功能的 UI 共用本文件；
@@ -16,7 +16,7 @@
  */
 
 window.__ModuleLoader__.load({
-  id: '@local/dsh-oh',
+  id: 'dsh-overhaul',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
       try {
         return define();
       } catch (error) {
-        console.error(`[dsh-oh] feature "${id}" failed to define:`, error);
+        console.error(`[dsh-overhaul] feature "${id}" failed to define:`, error);
         return null;
       }
     }
@@ -835,7 +835,7 @@ window.__ModuleLoader__.load({
         return function () { offMain(); offIcon(); };
       } catch (error) {
         // 重复注册等竞态只降级为告警，不拖垮本模块的其余功能。
-        console.warn('[dsh-oh] skill-manager UI 注册失败:', error);
+        console.warn('[dsh-overhaul] skill-manager UI 注册失败:', error);
         return null; // null = 未挂载，对账循环下一轮探测会重试
       }
     }
@@ -2002,13 +2002,13 @@ window.__ModuleLoader__.load({
         const NS = 'float-monitor';
         const offLocale = ctx.effect(
           () => ctx.locale.register(NS, { zh: fmZh, en: fmEn }),
-          'dsh-oh: float-monitor dictionaries',
+          'dsh-overhaul: float-monitor dictionaries',
         );
         const t = ctx.locale.bind(NS);
         const offSlot = ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register({
             name: 'shell.overlay',
-            id: 'dsh-oh-float-monitor',
+            id: 'dsh-overhaul-float-monitor',
             order: 100,
             locale: NS,
             inject: () => ({ t }),
@@ -2016,7 +2016,7 @@ window.__ModuleLoader__.load({
         );
         return function () { offSlot(); offLocale(); };
       } catch (error) {
-        console.warn('[dsh-oh] float-monitor UI 注册失败:', error);
+        console.warn('[dsh-overhaul] float-monitor UI 注册失败:', error);
         return null; // null = 未挂载，对账循环下一轮探测会重试
       }
     }
@@ -2222,7 +2222,7 @@ window.__ModuleLoader__.load({
     /** 注入一次样式；返回清理函数。 */
     function mrInjectStyle() {
       const el = document.createElement('style');
-      el.setAttribute('data-dsh-oh', 'message-retry');
+      el.setAttribute('data-dsh-overhaul', 'message-retry');
       el.textContent = MR_CSS;
       document.head.appendChild(el);
       return function () { el.remove(); };
@@ -2290,7 +2290,7 @@ window.__ModuleLoader__.load({
         resend(seq, next).then(function () {
           close();
         }).catch(function (error) {
-          console.error('[dsh-oh] message-retry 编辑重发失败:', error);
+          console.error('[dsh-overhaul] message-retry 编辑重发失败:', error);
           setBusy(false);
           setFailed(true);
         });
@@ -2385,7 +2385,7 @@ window.__ModuleLoader__.load({
         resend(info.userSeq, info.userText).then(function () {
           setBusy(false);
         }).catch(function (error) {
-          console.error('[dsh-oh] message-retry 重试失败:', error);
+          console.error('[dsh-overhaul] message-retry 重试失败:', error);
           setBusy(false);
           setFailed(true);
           if (failTimer.current) clearTimeout(failTimer.current);
@@ -2431,7 +2431,7 @@ window.__ModuleLoader__.load({
           if (typeof off === 'function') disposes.push(off);
           else if (off && typeof off.dispose === 'function') disposes.push(function () { off.dispose(); });
         } catch (error) {
-          console.warn('[dsh-oh] message-retry effect 注册失败:', label, error);
+          console.warn('[dsh-overhaul] message-retry effect 注册失败:', label, error);
         }
       };
 
@@ -2447,7 +2447,7 @@ window.__ModuleLoader__.load({
           disposes.push(function () { try { fiber.dispose(); } catch (e) { /* 已结束时忽略 */ } });
         }
       } catch (error) {
-        console.warn('[dsh-oh] message-retry 服务注入失败:', error);
+        console.warn('[dsh-overhaul] message-retry 服务注入失败:', error);
       }
       // 可选借用 workspaces（workspace 挂载缺失时不影响其它服务）：
       // 用于首条消息边界新建会话时继承当前会话所属 workspace。
@@ -2463,7 +2463,7 @@ window.__ModuleLoader__.load({
       const t = ctx.locale.bind(NS);
 
       keep(function () { return ctx.locale.register(NS, { zh: mrZh, en: mrEn }); },
-        'dsh-oh: message-retry dictionaries');
+        'dsh-overhaul: message-retry dictionaries');
       disposes.push(mrInjectStyle());
 
       // 配置异步获取；期间被卸载则不再注册（同步 dispose 已生效）。
@@ -2478,7 +2478,7 @@ window.__ModuleLoader__.load({
             enableRetry = config.enableRetry !== false;
           }
         } catch (error) {
-          console.warn('[dsh-oh] message-retry 配置获取失败，按全启用处理:', error);
+          console.warn('[dsh-overhaul] message-retry 配置获取失败，按全启用处理:', error);
         }
         if (disposed) return;
 
@@ -2487,7 +2487,7 @@ window.__ModuleLoader__.load({
             return ctx.slots.inject('conversation.chat.user-actions', function () {
               return ctx.slots.register({
                 name: 'conversation.chat.user-actions',
-                id: 'dsh-oh-message-retry-edit',
+                id: 'dsh-overhaul-message-retry-edit',
                 order: 20,
                 locale: NS,
                 inject: function (sessionId) {
@@ -2501,7 +2501,7 @@ window.__ModuleLoader__.load({
                 },
               }, MrEditButton);
             });
-          }, 'dsh-oh: message-retry edit action');
+          }, 'dsh-overhaul: message-retry edit action');
         }
 
         if (enableRetry) {
@@ -2509,7 +2509,7 @@ window.__ModuleLoader__.load({
             return ctx.slots.inject('conversation.chat.assistant-actions', function () {
               return ctx.slots.register({
                 name: 'conversation.chat.assistant-actions',
-                id: 'dsh-oh-message-retry-retry',
+                id: 'dsh-overhaul-message-retry-retry',
                 order: 20,
                 locale: NS,
                 inject: function (sessionId) {
@@ -2523,7 +2523,7 @@ window.__ModuleLoader__.load({
                 },
               }, MrRetryButton);
             });
-          }, 'dsh-oh: message-retry retry action');
+          }, 'dsh-overhaul: message-retry retry action');
         }
       })();
 
@@ -2531,7 +2531,7 @@ window.__ModuleLoader__.load({
         disposed = true;
         while (disposes.length) {
           const off = disposes.pop();
-          try { off(); } catch (error) { console.warn('[dsh-oh] message-retry 卸载失败:', error); }
+          try { off(); } catch (error) { console.warn('[dsh-overhaul] message-retry 卸载失败:', error); }
         }
       };
     }
@@ -2566,13 +2566,13 @@ window.__ModuleLoader__.load({
               try {
                 off = feature.register(ctx);
               } catch (error) {
-                console.warn(`[dsh-oh] feature "${name}" 注册异常:`, error);
+                console.warn(`[dsh-overhaul] feature "${name}" 注册异常:`, error);
               }
               if (off) active.set(name, off);
             }
           } else if (!enabled && current) {
             active.set(name, null);
-            try { current(); } catch (error) { console.warn(`[dsh-oh] feature "${name}" 卸载失败:`, error); }
+            try { current(); } catch (error) { console.warn(`[dsh-overhaul] feature "${name}" 卸载失败:`, error); }
           }
         };
 
@@ -2600,10 +2600,10 @@ window.__ModuleLoader__.load({
             for (const [name, off] of active) {
               if (!off) continue;
               active.set(name, null);
-              try { off(); } catch (error) { console.warn(`[dsh-oh] feature "${name}" 卸载失败:`, error); }
+              try { off(); } catch (error) { console.warn(`[dsh-overhaul] feature "${name}" 卸载失败:`, error); }
             }
           };
-        }, 'dsh-oh: component reconciliation');
+        }, 'dsh-overhaul: component reconciliation');
       },
     };
   },

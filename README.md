@@ -13,7 +13,21 @@ DSH 默认配置太简陋了，用着不顺手，就自己加了点东西，攒�
 
 ## 安装
 
-GUI 里：插件 → 添加插件 → 选这个目录。或者用 `plugin_manager` 工具装，target 填这个目录的路径。装之前可以先跑一下 `node scripts/validate.js` 检查。
+### 普通安装
+
+在插件页面「添加插件」里输入 `github:hyizhou/dsh-overhaul`，或者命令行：
+
+```bash
+dsh plugin add github:hyizhou/dsh-overhaul
+```
+
+### 从源码安装
+
+```bash
+git clone https://github.com/hyizhou/dsh-overhaul.git
+```
+
+然后 GUI 里：插件 → 添加插件 → 选 clone 下来的目录。或者用 `plugin_manager` 工具装，target 填目录路径。装之前可以先跑一下 `node scripts/validate.js` 检查。
 
 ## 开关
 

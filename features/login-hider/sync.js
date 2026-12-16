@@ -1,8 +1,8 @@
 /**
  * Login Hider —— Host 侧开关协调器。
  *
- * 由包根插件 index.js（id: dsh-oh）挂载，监听宿主 pluginManager 的
- * `plugin-manager/operation` 事件，把组件行 `include:dsh-oh-login-hider`
+ * 由包根插件 index.js（id: dsh-overhaul）挂载，监听宿主 pluginManager 的
+ * `plugin-manager/operation` 事件，把组件行 `include:dsh-overhaul-login-hider`
  * 的开关状态**对称**同步到宿主账号插件组：
  *
  *   - 组件开启 → 按依赖序禁用
@@ -28,8 +28,8 @@
  * 天然幂等、自愈，多次快速来回拨动也不会错序。
  */
 
-export const BUNDLE_NAME = '@local/dsh-oh';
-export const LOGIN_HIDER_ENTRY_ID = 'include:dsh-oh-login-hider';
+export const BUNDLE_NAME = 'dsh-overhaul';
+export const LOGIN_HIDER_ENTRY_ID = 'include:dsh-overhaul-login-hider';
 
 /** 禁用顺序：先依赖者，后提供者（避免 ui-account-notifications 卡 waiting for activation）。 */
 export const DISABLE_ORDER = [
@@ -72,14 +72,14 @@ export async function applyTargetGroup(pm, hide, options = {}) {
     if (!row) continue; // 非 Web profile 下没有这些行：静默跳过
     if (row.enabled === desired) continue;
     if (row.readOnlyReason) {
-      warn(`[dsh-oh] login-hider: ${id} 不可修改（${row.readOnlyReason}），中止本轮同步`);
+      warn(`[dsh-overhaul] login-hider: ${id} 不可修改（${row.readOnlyReason}），中止本轮同步`);
       return;
     }
     const res = await pm.setPluginEnabled(id, desired);
     if (res?.application === 'failed' || res?.application === 'overridden' || res?.error) {
       const diag = formatFailure(res);
       if (isNestedHmrError(diag)) return; // 不在事务内的路径不应出现；保险起见静默放弃
-      warn(`[dsh-oh] login-hider: 设置 ${id}=${desired} 未生效（${diag}），中止本轮同步`);
+      warn(`[dsh-overhaul] login-hider: 设置 ${id}=${desired} 未生效（${diag}），中止本轮同步`);
       return;
     }
   }
@@ -124,7 +124,7 @@ export function attachLoginHiderCoordinator(ctx, options = {}) {
         .catch(() => {})
         .then(() => task(myGen))
         .catch((error) => {
-          warn('[dsh-oh] login-hider: 同步宿主账号插件失败:', error?.message ?? error);
+          warn('[dsh-overhaul] login-hider: 同步宿主账号插件失败:', error?.message ?? error);
         });
       return queue;
     };
@@ -192,9 +192,9 @@ export function attachLoginHiderCoordinator(ctx, options = {}) {
               await applyTargetGroup(pm, false, { warn });
               return;
             }
-            warn('[dsh-oh] login-hider: 等待本包停用超时，跳过恢复宿主账号插件');
+            warn('[dsh-overhaul] login-hider: 等待本包停用超时，跳过恢复宿主账号插件');
           } catch (error) {
-            warn('[dsh-oh] login-hider: 随插件禁用/卸载恢复账号插件失败:', error?.message ?? error);
+            warn('[dsh-overhaul] login-hider: 随插件禁用/卸载恢复账号插件失败:', error?.message ?? error);
           }
         })();
       }
@@ -219,6 +219,6 @@ export function attachLoginHiderCoordinator(ctx, options = {}) {
         if (startupTimer) { clearTimeout(startupTimer); startupTimer = null; }
         offOp();
       };
-    }, 'dsh-oh/login-hider: coordinator');
+    }, 'dsh-overhaul/login-hider: coordinator');
   });
 }

@@ -1,5 +1,5 @@
 /**
- * Login Hider —— Host 功能点（子路径插件 @local/dsh-oh/login-hider）。
+ * Login Hider —— Host 功能点（子路径插件 dsh-overhaul/login-hider）。
  *
  * 以「对称开关代理」的方式隐藏/恢复侧栏「更多」菜单里的「登录」项：
  *   本组件开启  →  按依赖序禁用宿主账号插件组（ui-account-notifications → ui-settings-account）
@@ -14,7 +14,7 @@
  * 卡片、欠费提醒等；连带禁用其硬依赖者 ui-account-notifications 避免插件页
  * 报「waiting for activation」。
  *
- * 实际的翻转协调器位于 `./sync.js`，由包根 `index.js`（id: dsh-oh）挂载并
+ * 实际的翻转协调器位于 `./sync.js`，由包根 `index.js`（id: dsh-overhaul）挂载并
  * 监听 `plugin-manager/operation`（在 HMR 事务与文件锁之外触发，无嵌套冲突、
  * 也不受浏览器刷新 / Client HMR / 多标签竞态影响）。本模块仅作为插件详情页
  * 「包含的组件」里可独立开关的声明行。

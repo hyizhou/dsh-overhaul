@@ -57,12 +57,12 @@
 - 最后一轮若有 steer（中途追加指令）消息，「编辑」按钮不显示（避免分支时静默丢弃 steer）；「重试」仍可用，会从该轮原始提问重新生成。
 
 - 配置：`enableEdit`（bool，默认 true）、`enableRetry`（bool，默认 true）
-- Client slot：`dsh-oh-message-retry-edit`（用户消息「编辑」按钮）、`dsh-oh-message-retry-retry`（助手回复「重试」按钮）；locale 命名空间 `message-retry`（`ctx.locale.bind`），UI 词典内联于 client.js；`features/message-retry/locale/*.json` 仅含组件 meta
+- Client slot：`dsh-overhaul-message-retry-edit`（用户消息「编辑」按钮）、`dsh-overhaul-message-retry-retry`（助手回复「重试」按钮）；locale 命名空间 `message-retry`（`ctx.locale.bind`），UI 词典内联于 client.js；`features/message-retry/locale/*.json` 仅含组件 meta
 
 ## 开关方式
 
 - **插件详情页**：「包含的组件」按行开关（推荐）。
-- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-oh-skill-manager` / `include:dsh-oh-float-monitor` / `include:dsh-oh-login-hider`）+ `enabled`。
+- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-overhaul-skill-manager` / `include:dsh-overhaul-float-monitor` / `include:dsh-overhaul-login-hider`）+ `enabled`。
 - **用户补丁层**：覆盖对应行的 `disabled` 或 `config`。
 
 Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/message-retry/config`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测）。
@@ -76,7 +76,7 @@ Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路
 ## 目录结构
 
 ```
-dsh_oh/                      ← 本目录即插件包 @local/dsh-oh
+dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 ├── package.json             ← 包清单（每个功能点一个子路径插件 + locale + icon）
 ├── cordis.patch.yml         ← 三行组件 + 各自默认配置
 ├── index.js                 ← 包根占位（功能全部在子路径插件中）

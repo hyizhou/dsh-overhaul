@@ -235,7 +235,7 @@ function summarizeTemps(sensors) {
 }
 
 /**
- * 插件入口（子路径插件 @local/dsh-oh/float-monitor）。
+ * 插件入口（子路径插件 dsh-overhaul/float-monitor）。
  * config 由本行 Config 校验解析：
  * { sampleIntervalMs, historyPoints, showDisk, showNetwork, showTemperature }
  */
@@ -337,7 +337,7 @@ export function apply(ctx, config) {
       const timer = setInterval(() => void tick(), config.sampleIntervalMs);
       return () => clearInterval(timer);
     },
-    'dsh-oh/float-monitor: sampling loop',
+    'dsh-overhaul/float-monitor: sampling loop',
   );
 
   // 通过 DSH web 服务器暴露快照。无 webServer（headless profile）时保持惰性。
@@ -372,7 +372,7 @@ export function apply(ctx, config) {
             );
           },
         }),
-      'dsh-oh/float-monitor: snapshot route',
+      'dsh-overhaul/float-monitor: snapshot route',
     );
   });
 }
