@@ -2703,8 +2703,10 @@ window.__ModuleLoader__.load({
  @media(hover:hover){.ohpz-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}
  .ohpz-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
  .ohpz-btn:disabled{opacity:.5;cursor:default}
- .ohpz-btn-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-on-color,#fff)}
- @media(hover:hover){.ohpz-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-on-color,#fff);filter:brightness(1.08)}}
+ /* 与官方 Button 的 primary 变体同一组 token：深色模式下 primary-fill 是浅色、
+    前景随之变深，用 label-on-color 会出现"白字配浅底"而看不见。 */
+ .ohpz-btn-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}
+ @media(hover:hover){.ohpz-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover);color:var(--dsw-alias-label-primary-foreground)}}
  .ohpz-conflict{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-module-platform);font-size:12px;line-height:18px;color:var(--dsw-alias-state-warn-label)}
 .ohpz-conflict-current{color:var(--dsw-alias-label-secondary)}
  .ohpz-conflict-actions{display:flex;gap:8px;flex-wrap:wrap}
