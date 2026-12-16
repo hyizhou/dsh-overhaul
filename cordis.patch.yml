@@ -20,6 +20,9 @@
         showDisk: true
         showNetwork: true
         showTemperature: true
+        showGpu: true
+        # 容器内宿主机 /proc 的只读挂载点；留空自动探测 /host/proc、/hostproc
+        hostProcPath: ''
     - id: dsh-overhaul-login-hider
       name: 'dsh-overhaul/login-hider'
       config: {}

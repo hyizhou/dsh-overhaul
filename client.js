@@ -887,6 +887,7 @@ window.__ModuleLoader__.load({
       cpu: 'CPU',
       memory: '内存',
       disk: '磁盘',
+      gpu: 'GPU',
       network: '网络',
       temperature: '温度',
       load: '负载',
@@ -900,12 +901,15 @@ window.__ModuleLoader__.load({
       stale: '数据暂不可用',
       noData: '等待数据…',
       loadAria: '1/5/15 分钟负载',
+      core: '核心',
+      tempMax: '最高',
     };
     const fmEn = {
       title: 'Resource Monitor',
       cpu: 'CPU',
       memory: 'Memory',
       disk: 'Disk',
+      gpu: 'GPU',
       network: 'Network',
       temperature: 'Temp',
       load: 'Load',
@@ -919,6 +923,8 @@ window.__ModuleLoader__.load({
       stale: 'Data unavailable',
       noData: 'Waiting for data…',
       loadAria: '1/5/15-minute load average',
+      core: 'Core',
+      tempMax: 'Max',
     };
 
     /** Format seconds as e.g. "3d 4h" / "2h 15m" / "45m". */
@@ -944,16 +950,54 @@ window.__ModuleLoader__.load({
       return Number.isFinite(v) ? `${v.toFixed(1)} °C` : '—';
     }
 
+    /** "37% · 550/750 MHz"; missing readings degrade to "—" / fewer parts.
+     *  In RC6 sleep the freq registers read 0 — meaningless, so omit that part. */
+    function fmGpuText(g) {
+      const parts = [Number.isFinite(g.busy) ? `${Math.round(g.busy)}%` : '—'];
+      const act = Number.isFinite(g.actMhz) && g.actMhz > 0 ? g.actMhz
+        : Number.isFinite(g.curMhz) && g.curMhz > 0 ? g.curMhz : null;
+      if (act !== null) {
+        parts.push(Number.isFinite(g.maxMhz) ? `${act}/${g.maxMhz} MHz` : `${act} MHz`);
+      }
+      return parts.join(' · ');
+    }
+
     /** Map a temperature onto the 0–100 gauge arc (20 °C … 100 °C). */
     function fmTempPct(v) {
       return Number.isFinite(v) ? ((v - 20) / 80) * 100 : NaN;
     }
 
-    /** Compact sensor list, e.g. "NVMe 44° · DIMM 41° · WiFi 41°". */
-    function fmTempDetail(s) {
-      return (s?.sensors ?? [])
-        .map((x) => `${x.label} ${Math.round(x.value)}°`)
-        .join(' · ') || '—';
+    /** Row-head value for the temperature block: say which reading it is. */
+    function fmTempHead(temp, t) {
+      if (Number.isFinite(temp?.cpu)) return `${t('cpu')} ${fmFmtTemp(temp.cpu)}`;
+      if (Number.isFinite(temp?.max)) return `${t('tempMax')} ${fmFmtTemp(temp.max)}`;
+      return '—';
+    }
+
+    /** Every sensor the host reports, one per line. The headline sensor is
+     *  already in the row head; per-core readings collapse into a single
+     *  min–max line so a 32-core box does not turn into 32 rows. */
+    function FmTempList({ temp, t }) {
+      const cores = [];
+      const items = [];
+      for (const s of temp?.sensors ?? []) {
+        if (s.headline) continue;
+        if (s.kind === 'cpu_core') cores.push(s);
+        else items.push([s.label, fmFmtTemp(s.value)]);
+      }
+      if (cores.length >= 3) {
+        const nums = cores.map((s) => Number(/(\d+)\s*$/.exec(s.label)?.[1]));
+        const vals = cores.map((s) => s.value);
+        const span = nums.every(Number.isFinite) ? `${Math.min(...nums)}–${Math.max(...nums)}` : `×${cores.length}`;
+        items.unshift([`${t('core')} ${span}`, `${Math.round(Math.min(...vals))}–${Math.round(Math.max(...vals))} °C`]);
+      } else {
+        items.unshift(...cores.map((s) => [s.label.replace(/^core\s+/i, `${t('core')} `), fmFmtTemp(s.value)]));
+      }
+      return h('div', { className: 'fmon-temp-list' },
+        items.map(([name, value]) =>
+          h('div', { className: 'fmon-temp-item', key: name },
+            h('span', { className: 'fmon-temp-name', title: name }, name),
+            h('span', { className: 'fmon-temp-val' }, value))));
     }
 
     /** Restored position: { x, y, dock: null | 'top' }. */
@@ -1296,19 +1340,37 @@ window.__ModuleLoader__.load({
             row(t('memory'), `${s.mem?.fmtUsed} / ${s.mem?.fmtTotal}`, s.mem?.percent),
             s.disk ? row(t('disk'), `${s.disk.fmtUsed} / ${s.disk.fmtTotal}`, s.disk.percent) : null,
             s.net
-              ? h('div', { className: 'fmon-row fmon-row-inline' },
-                h('span', { className: 'fmon-row-label' }, t('network')),
-                h('span', { className: 'fmon-row-value' },
-                  `${t('netDown')} ${fmFmtKbps(s.net.rxKbps)} · ${t('netUp')} ${fmFmtKbps(s.net.txKbps)}`),
+              ? h('div', { className: 'fmon-row' },
+                h('div', { className: 'fmon-row-head' },
+                  h('span', { className: 'fmon-row-label' }, t('network')),
+                  h('span', { className: 'fmon-row-value' },
+                    `${t('netDown')} ${fmFmtKbps(s.net.rxKbps)} · ${t('netUp')} ${fmFmtKbps(s.net.txKbps)}`),
+                ),
+                // The host only sends net when it can really see the machine's
+                // traffic. Multi-NIC hosts list which physical interface carries
+                // what (idle ones included) so a "wrong NIC" suspicion is
+                // checkable at a glance.
+                (s.net.interfaces?.length ?? 0) >= 2
+                  ? h('div', { className: 'fmon-row-sub' },
+                      s.net.interfaces.slice(0, 4)
+                        .map((i) => `${i.name} ${t('netDown')} ${fmFmtKbps(i.rxKbps)} ${t('netUp')} ${fmFmtKbps(i.txKbps)}`)
+                        .join(' · ') + (s.net.interfaces.length > 4 ? ` …${s.net.interfaces.length - 4}` : ''))
+                  : null,
               )
+              : null,
+            s.gpu
+              ? row(t('gpu'), fmGpuText(s.gpu), s.gpu.busy)
               : null,
             // Status block: plain readings without bars. Temperature belongs
             // with the other live readouts (right after network), not between
-            // the usage bars above; the full sensor list lives in the tooltip.
+            // the usage bars above; every sensor is listed under the headline.
             s.temp
-              ? h('div', { className: 'fmon-row fmon-row-inline' },
+              ? h('div', { className: 'fmon-row' },
+                h('div', { className: 'fmon-row-head' },
                   h('span', { className: 'fmon-row-label' }, t('temperature')),
-                  h('span', { className: 'fmon-row-value', title: fmTempDetail(s.temp) }, fmFmtTemp(s.temp.cpu ?? s.temp.max)),
+                  h('span', { className: 'fmon-row-value' }, fmTempHead(s.temp, t)),
+                ),
+                h(FmTempList, { temp: s.temp, t }),
                 )
               : null,
             h('div', { className: 'fmon-row fmon-row-inline' },
@@ -1979,6 +2041,11 @@ window.__ModuleLoader__.load({
 .fmon-row-bar-fill{display:block;height:100%;border-radius:2px;transition:width .5s ease}
 .fmon-row-inline{flex-direction:row;align-items:baseline;justify-content:space-between}
 .fmon-row-host{white-space:normal;word-break:break-word;text-align:right}
+.fmon-row-sub{font-size:10px;line-height:14px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fmon-temp-list{display:flex;flex-direction:column;gap:1px;padding-left:2px}
+.fmon-temp-item{display:flex;justify-content:space-between;align-items:baseline;gap:10px;min-width:0;font-size:11px;line-height:15px}
+.fmon-temp-name{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fmon-temp-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;flex:none}
 .fmon-empty{font-size:12px;color:var(--dsw-alias-label-tertiary);padding:12px 0;text-align:center}
 /* Mobile bottom sheet + backdrop */
 .fmon-panel-sheet{pointer-events:auto;box-sizing:border-box;position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 40%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:31;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}

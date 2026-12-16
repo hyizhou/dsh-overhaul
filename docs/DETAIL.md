@@ -21,7 +21,10 @@
 - 收起态：CPU / 内存迷你环形仪表胶囊（Host 报告温度传感器时追加第三个温度环，20–100 °C 映射弧长）；点击从胶囊原地平滑展开为详情卡片（CPU 温度与各传感器、磁盘、网络、负载、开机时长、主机信息、CPU 历史曲线），收起时折回原位
 - 收起态与展开态共享同一窗口与位置记忆（localStorage），支持四边贴边吸附；窄屏自动变为底部抽屉（点击外部关闭）
 - Host 按配置间隔采样；Client 轮询 `GET /api/float-monitor/snapshot`（匿名路由），页面隐藏时暂停轮询
-- 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showDisk`（默认 true）、`showNetwork`（默认 true）、`showTemperature`（默认 true，Linux 经 `/sys/class/hwmon` 采样、退化 `/sys/class/thermal`；无传感器时浮窗自动隐藏温度）
+- 网络：汇总时剔除 `lo`，有物理网卡时只累加物理网卡（`docker0` / `veth` / `br-*` / `bond` / `tun` 等虚拟设备上的流量是物理网口的「影子」，一起加会翻倍）；多网卡机器在展开卡片里逐个列出各网口速度。**DSH 跑在 Docker 等容器里时**，容器网络命名空间与宿主机隔离，看不到整机流量，此时**不显示网络行**（宁可没有，也不显示一个只是容器自身几十 KB/s 的假数字）；要显示整机网速，给容器加 `-v /proc:/host/proc:ro`（或改用 `--network host`），插件会自动改读 `/host/proc/1/net/dev`，也可用 `hostProcPath` 指定挂载点
+- 温度：表头显式标明读数来源（`CPU 57.0 °C`，无 CPU 传感器时为 `最高 xx °C`），下方逐行列出 hwmon 里的**全部**传感器——CPU 封装、各核心（≥3 核合并为一行 `核心 0–3  56–58 °C` 区间）、NVMe、内存、主板 ACPI、WiFi 等；传感器很多时卡片内部滚动
+- GPU：仅支持 Intel 核显（i915 驱动），显示占用率与当前/最大频率。占用率由 RC6 休眠驻留计数推算（`1 − Δ休眠/Δ墙钟`）：重负载和空闲两端基本准，轻负载因休眠切换开销偏高；频率为寄存器直接读数。数据是 sysfs 全局属性，容器内读到的就是宿主机 GPU。非 i915 或读不到时自动隐藏该行（amdgpu / NVIDIA 未实现）
+- 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showDisk`（默认 true）、`showNetwork`（默认 true）、`showTemperature`（默认 true，Linux 经 `/sys/class/hwmon` 采样、退化 `/sys/class/thermal`；无传感器时浮窗自动隐藏温度）、`showGpu`（默认 true，仅 i915 生效）、`hostProcPath`（默认 `''` 自动探测 `/host/proc`、`/hostproc`；填容器内宿主机 `/proc` 挂载点的绝对路径）
 
 ### 3. 隐藏登录入口
 

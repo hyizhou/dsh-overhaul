@@ -10,7 +10,7 @@
  * Client 半体（client.js）轮询该路由并渲染半透明可拖拽胶囊浮窗。
  */
 
-import { readFile, readdir, statfs } from 'node:fs/promises';
+import { access, readFile, readdir, statfs } from 'node:fs/promises';
 import * as os from 'node:os';
 
 const API_PATH = '/api/float-monitor/snapshot';
@@ -21,6 +21,9 @@ const DEFAULTS = {
   showDisk: true,
   showNetwork: true,
   showTemperature: true,
+  showGpu: true,
+  /** 宿主机 /proc 在容器内的只读挂载点；'' = 自动探测 /host/proc、/hostproc。 */
+  hostProcPath: '',
 };
 
 /** 配置模式（Standard Schema；Cordis 通过 Config['~standard'].validate 解析）。 */
@@ -65,6 +68,23 @@ export const Config = {
       } else {
         config.showTemperature = src.showTemperature !== false;
       }
+      if (src.showGpu !== undefined && typeof src.showGpu !== 'boolean') {
+        issues.push({ path: ['showGpu'], message: 'must be a boolean' });
+      } else {
+        config.showGpu = src.showGpu !== false;
+      }
+      if (src.hostProcPath !== undefined) {
+        if (typeof src.hostProcPath !== 'string') {
+          issues.push({ path: ['hostProcPath'], message: 'must be a string' });
+        } else {
+          const v = src.hostProcPath.trim().replace(/\/+$/, '');
+          if (v && !v.startsWith('/')) {
+            issues.push({ path: ['hostProcPath'], message: 'must be an absolute path' });
+          } else {
+            config.hostProcPath = v;
+          }
+        }
+      }
       return issues.length ? { issues } : { value: config };
     },
   },
@@ -96,36 +116,240 @@ function fmtBytes(n) {
   return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[u]}`;
 }
 
-/** Total RX/TX bytes: Linux /proc/net/dev when available, else interface counters. */
-async function netBytes() {
-  if (os.platform() === 'linux') {
+// ── 网络 ────────────────────────────────────────────────────────────────
+//
+// CPU / 内存 / 磁盘 / 温度读的是 /proc/stat、/proc/meminfo 这类文件，在 Docker
+// 容器里看到的仍是宿主机全局值；网络命名空间却是对每个容器独立的——容器内的
+// /proc/net/dev 只有它自己的 lo 和 veth（eth0），宿主机物理网口上的流量根本
+// 不经过这里。于是出现「下载再猛，浮窗网速也只有几十 KB/s」。
+//
+// 应对：
+//   1. 若容器内挂了宿主机 /proc 的只读副本（hostProcPath，或默认探测
+//      /host/proc、/hostproc），就从那里读宿主机网口计数；
+//   2. 读不到就干脆不输出 net——一个看似合理、实则只是容器自身几十 KB/s
+//      的数字，比没有数字更误导；
+//   3. 汇总时剔除 lo，并在有物理网卡时只累加物理网卡：docker0 / veth / br- /
+//      bond / tun 这类虚拟设备上的流量是物理网口流量的「影子」，一起加会翻倍。
+
+/** Well-known read-only mounts of the host's /proc inside a container. */
+const HOST_PROC_CANDIDATES = ['/host/proc', '/hostproc'];
+
+/** Interface names that merely mirror traffic already counted on a real NIC
+ *  (bridges, veth, bonds, tunnels, container end-points …). Used only when
+ *  sysfs cannot tell, i.e. for interfaces read from a host /proc mount. */
+const VIRTUAL_IFACE =
+  /^(?:lo|br|docker|veth|virbr|vmbr|vmnet|vmenet|lxc|lxdbr|flannel|weave|cbr|cni|podman|nerdctl|kube|cali|bond|tun|tap|vti|gre|gretap|erspan|ip6|sit|isatap|vxlan|geneve|ovs|datapath|wireguard|wg|wtunnel|tailscale|zerotier|zt|dummy|ifb|nlmon|teql|fwbr|fwpr|fwln|macvtap|macvlan|vcan|vnet)/;
+/** VLAN sub-interface (`eth0.100`): same wire traffic as its parent. */
+const VLAN_IFACE = /\.\d+$/;
+
+/** iface name → physical? Entries for vanished names are dropped so a reused
+ *  name gets re-checked. */
+const physicalCache = new Map();
+
+/** Real hardware NIC? sysfs knows when the interface lives in *this* netns:
+ *  `/sys/class/net/<name>/device` exists only for real devices (PCI/USB/…),
+ *  never for veth / bridge / bond / tun. Interfaces from a host /proc mount
+ *  are invisible to this container's sysfs, so fall back to the name. */
+async function isPhysicalIface(name) {
+  const cached = physicalCache.get(name);
+  if (cached !== undefined) return cached;
+  let physical;
+  try {
+    await access(`/sys/class/net/${name}/device`);
+    physical = true;
+  } catch {
+    let local = false;
     try {
-      const text = await readFile('/proc/net/dev', 'utf-8');
-      let rx = 0;
-      let tx = 0;
-      for (const line of text.split('\n').slice(1)) {
-        const parts = line.trim().split(/:/);
-        if (parts.length !== 2) continue;
-        const fields = parts[1].trim().split(/\s+/).map(Number);
-        if (fields.length < 10 || fields.some((n) => !Number.isFinite(n))) continue;
-        rx += fields[0]; // rx bytes
-        tx += fields[8]; // tx bytes
-      }
-      if (rx > 0 || tx > 0) return { rx, tx };
+      await access(`/sys/class/net/${name}`);
+      local = true;
     } catch {
-      /* fall through */
+      /* not in this netns → came from the host /proc mount */
+    }
+    physical = !local && !VIRTUAL_IFACE.test(name) && !VLAN_IFACE.test(name);
+  }
+  physicalCache.set(name, physical);
+  return physical;
+}
+
+/** Best effort: is this process running inside a container (Docker/Podman/LXC…)? */
+async function inContainer() {
+  if (process.env.container) return true;
+  for (const marker of ['/.dockerenv', '/run/.containerenv']) {
+    try {
+      await access(marker);
+      return true;
+    } catch {
+      /* next marker */
     }
   }
-  let rx = 0;
-  let tx = 0;
-  for (const list of Object.values(os.networkInterfaces())) {
-    for (const iface of list) {
-      if (iface.internal) continue;
-      rx += iface.rx_bytes ?? 0;
-      tx += iface.tx_bytes ?? 0;
+  if (/^[0-9a-f]{12}$/.test(os.hostname())) return true; // Docker's default hostname
+  try {
+    const text =
+      (await readFile('/proc/1/cgroup', 'utf-8')) + '\n' + (await readFile('/proc/self/mountinfo', 'utf-8'));
+    return /docker|containerd|podman|libpod|lxc|kubepods|cri-o|systemd-nspawn/i.test(text);
+  } catch {
+    return false;
+  }
+}
+
+/** Does this netns show any real NIC? A bridge-networked container only has
+ *  lo + a veth, so nothing here carries the host's traffic. */
+async function netnsRestricted() {
+  let names;
+  try {
+    names = await readdir('/sys/class/net');
+  } catch {
+    return false;
+  }
+  for (const name of names) {
+    if (name === 'lo') continue;
+    try {
+      await access(`/sys/class/net/${name}/device`);
+      return false;
+    } catch {
+      /* virtual interface, keep looking */
     }
   }
-  return { rx, tx };
+  return true;
+}
+
+/** Find the host's /proc mount: configured path first, then well-known ones.
+ *  Probe `<root>/1/net/dev` — PID 1 of the host's procfs is the host init in
+ *  the root netns. `<root>/net/dev` would NOT do: /proc/net is a symlink to
+ *  self/net, and `self` is *this* process, i.e. the container's own netns —
+ *  the very thing being worked around. */
+async function resolveHostProc(configured) {
+  const roots = configured ? [configured, ...HOST_PROC_CANDIDATES] : HOST_PROC_CANDIDATES;
+  for (const root of roots) {
+    try {
+      await access(`${root}/1/net/dev`);
+      return root;
+    } catch {
+      /* next candidate */
+    }
+  }
+  return null;
+}
+
+/** /proc/net/dev → Map<iface, { rx, tx }> in bytes. */
+function parseNetDev(text) {
+  const ifaces = new Map();
+  for (const line of text.split('\n').slice(1)) {
+    const idx = line.indexOf(':');
+    if (idx < 0) continue;
+    const name = line.slice(0, idx).trim();
+    const fields = line.slice(idx + 1).trim().split(/\s+/).map(Number);
+    if (!name || fields.length < 10 || fields.some((n) => !Number.isFinite(n))) continue;
+    ifaces.set(name, { rx: fields[0], tx: fields[8] });
+  }
+  return ifaces;
+}
+
+/**
+ * One network reading: headline RX/TX byte counters (sum of the counted
+ * interfaces), those interfaces' own counters, and where the numbers come from.
+ *   source: 'host-proc' | 'proc' | 'netinterfaces' | 'none'
+ *   scope:  'host' | 'container' | 'unsupported' | 'unknown'
+ * `state` caches facts that cannot change while the process lives.
+ */
+async function netBytes(config, state) {
+  const empty = (scope, source) => ({ rx: 0, tx: 0, ifaces: new Map(), countedKey: '', scope, source });
+  if (os.platform() !== 'linux') {
+    // Node's os.networkInterfaces() carries no byte counters; this stays 0.
+    const r = empty('unsupported', 'netinterfaces');
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const iface of list) {
+        if (iface.internal) continue;
+        r.rx += iface.rx_bytes ?? 0;
+        r.tx += iface.tx_bytes ?? 0;
+      }
+    }
+    return r;
+  }
+  if (state.hostProc === undefined) state.hostProc = await resolveHostProc(config.hostProcPath);
+
+  let text = null;
+  let source = 'none';
+  if (state.hostProc) {
+    try {
+      text = await readFile(`${state.hostProc}/1/net/dev`, 'utf-8');
+      source = 'host-proc';
+    } catch {
+      text = null; // mount vanished or unreadable → local view
+    }
+  }
+  if (text === null) {
+    try {
+      text = await readFile('/proc/net/dev', 'utf-8');
+      source = 'proc';
+    } catch {
+      return empty('unknown', 'none');
+    }
+  }
+
+  const all = parseNetDev(text);
+  if (all.size === 0) return empty('unknown', source);
+  for (const name of physicalCache.keys()) if (!all.has(name)) physicalCache.delete(name);
+
+  // Prefer real NICs. A host whose uplinks are all virtual (tunnel-only box,
+  // a container) keeps the previous "everything but loopback" behaviour.
+  const physical = [];
+  for (const name of all.keys()) {
+    if (name !== 'lo' && (await isPhysicalIface(name))) physical.push(name);
+  }
+  const counted = physical.length ? physical : [...all.keys()].filter((n) => n !== 'lo');
+
+  const r = { rx: 0, tx: 0, ifaces: new Map(), countedKey: counted.join('\n'), source, scope: 'host' };
+  for (const name of counted) {
+    const c = all.get(name);
+    r.ifaces.set(name, c);
+    r.rx += c.rx;
+    r.tx += c.tx;
+  }
+  if (source !== 'host-proc') {
+    if (state.scope === undefined) {
+      state.scope = (await inContainer()) && (await netnsRestricted()) ? 'container' : 'host';
+    }
+    r.scope = state.scope;
+  }
+  return r;
+}
+
+// ── GPU（i915）──────────────────────────────────────────────────────────
+//
+// Intel 核显（i915 驱动）在 /sys/class/drm/cardN/gt/gtN/ 下暴露全局读数：
+//   rc6_residency_ms   GPU RC6 休眠驻留时长——「占用率 = 1 − Δ休眠/Δ墙钟」
+//                      是推算值：重负载和空闲两端基本准，轻负载因休眠切换
+//                      开销偏高；这是本部署（无 debugfs、PID 隔离使 fdinfo
+//                      只见容器进程）里唯一可得的整机占用信号。
+//   rps_cur/act_freq_mhz  当前请求/实际频率——寄存器直接读数，无推算。
+// 只支持 i915；amdgpu（gpu_busy_percent）与 NVIDIA 另是接口，未实现。
+
+/** Find the first i915 card's first GT once; GPUs do not hot-plug here. */
+async function probeI915(state) {
+  if (state.probed) return state.card;
+  state.probed = true;
+  if (os.platform() !== 'linux') return null;
+  try {
+    for (const card of (await readdir('/sys/class/drm')).filter((c) => /^card\d+$/.test(c)).sort()) {
+      let gts = [];
+      try {
+        gts = (await readdir(`/sys/class/drm/${card}/gt`)).filter((g) => /^gt\d+$/.test(g)).sort();
+      } catch {
+        continue; // not an i915 card (no gt/), e.g. amdgpu or simpledrm
+      }
+      for (const g of gts) {
+        const gt = `/sys/class/drm/${card}/gt/${g}`;
+        if (Number.isFinite(Number(await readTrim(`${gt}/rc6_residency_ms`)))) {
+          state.card = gt;
+          return gt;
+        }
+      }
+    }
+  } catch {
+    /* no /sys/class/drm */
+  }
+  return null;
 }
 
 /** 传感器合理性窗口（°C）：0 读数多来自未启用的输入，一并丢弃。 */
@@ -220,27 +444,40 @@ async function readTemps() {
   return sensors;
 }
 
-/** Pick headline CPU/disk readings; per-core temps stay out of the payload. */
+/** Headline CPU/disk readings plus the full sensor list, per-core included,
+ *  ordered CPU → cores → disks → everything else. The sensor the headline
+ *  comes from is flagged so the UI need not print it twice. */
 function summarizeTemps(sensors) {
-  const maxOf = (kind) => {
-    const list = sensors.filter((s) => s.kind === kind);
-    return list.length ? Math.max(...list.map((s) => s.value)) : null;
+  const hottest = (kind) => {
+    let pick = null;
+    for (const s of sensors) if (s.kind === kind && (!pick || s.value > pick.value)) pick = s;
+    return pick;
   };
+  const cpu = hottest('cpu') ?? hottest('cpu_core');
+  const disk = hottest('disk');
+  const rank = (s) => (s === cpu ? 0 : s.kind === 'cpu_core' ? 1 : s.kind === 'disk' ? 2 : 3);
   return {
-    cpu: maxOf('cpu') ?? maxOf('cpu_core'),
-    disk: maxOf('disk'),
+    cpu: cpu?.value ?? null,
+    disk: disk?.value ?? null,
     max: Math.max(...sensors.map((s) => s.value)),
-    sensors: sensors.filter((s) => s.kind !== 'cpu_core').slice(0, 6),
+    sensors: [...sensors]
+      .sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, 'en', { numeric: true }))
+      .slice(0, 128)
+      .map((s) => ({ ...s, headline: s === cpu })),
   };
 }
 
 /**
  * 插件入口（子路径插件 dsh-overhaul/float-monitor）。
  * config 由本行 Config 校验解析：
- * { sampleIntervalMs, historyPoints, showDisk, showNetwork, showTemperature }
+ * { sampleIntervalMs, historyPoints, showDisk, showNetwork, showTemperature, showGpu, hostProcPath }
  */
 export function apply(ctx, config) {
   let prev = null;
+  /** Cached network facts (host /proc mount, container scope). */
+  const netState = {};
+  /** Cached GPU sysfs path. */
+  const gpuState = { probed: false, card: null };
   /** @type {{t:number,cpu:number|null,mem:number}[]} */
   const history = [];
   let latest = null;
@@ -254,6 +491,7 @@ export function apply(ctx, config) {
   /** One full sample of host resources. */
   const sampleOnce = async () => {
     const now = Date.now();
+    let rc6Ms = null;
     const cpus = os.cpus().length;
     const c = cpuTimes();
     let cpu = null;
@@ -273,7 +511,7 @@ export function apply(ctx, config) {
       fmtTotal: fmtBytes(totalMem),
       fmtUsed: fmtBytes(usedMem),
     };
-    const net = await netBytes();
+    const net = await netBytes(config, netState);
     const sample = {
       t: now,
       cpu,
@@ -303,21 +541,55 @@ export function apply(ctx, config) {
       }
     }
     if (config.showNetwork) {
-      const dt = prev ? (now - prev.sample.t) / 1000 : 0;
-      const dRx = prev && dt > 0 ? Math.max(0, (net.rx - prev.netBytes.rx) / dt / 1024) : null;
-      const dTx = prev && dt > 0 ? Math.max(0, (net.tx - prev.netBytes.tx) / dt / 1024) : null;
-      sample.net = {
-        rxKbps: dRx,
-        txKbps: dTx,
-        fmtRx: dRx === null ? '—' : `${dRx.toFixed(1)} KB/s`,
-        fmtTx: dTx === null ? '—' : `${dTx.toFixed(1)} KB/s`,
-      };
+      // Only report what really is the machine's traffic (host netns, or a
+      // host /proc mount). Inside a bridge-networked container nothing here
+      // carries the host's traffic: emit no net at all, the UI drops the row.
+      if (net.scope === 'host') {
+        const dt = prev ? (now - prev.sample.t) / 1000 : 0;
+        const p = prev?.netBytes;
+        // If the counted interface set changed since last time the counter delta
+        // is meaningless (the sum jumps whenever a NIC appears or vanishes):
+        // report "—" for this one sample instead of a spike.
+        const comparable = !!p && p.countedKey === net.countedKey;
+        const rate = (cur, before) =>
+          p && dt > 0 && comparable && before !== undefined ? Math.max(0, (cur - before) / dt / 1024) : null;
+        const interfaces = [];
+        for (const [name, c] of net.ifaces) {
+          const before = p?.ifaces?.get(name);
+          interfaces.push({ name, rxKbps: rate(c.rx, before?.rx), txKbps: rate(c.tx, before?.tx) });
+        }
+        interfaces.sort((a, b) => (b.rxKbps ?? 0) + (b.txKbps ?? 0) - ((a.rxKbps ?? 0) + (a.txKbps ?? 0)));
+        sample.net = {
+          rxKbps: rate(net.rx, p?.rx),
+          txKbps: rate(net.tx, p?.tx),
+          interfaces: interfaces.slice(0, 6),
+        };
+      }
     }
     if (config.showTemperature) {
       const temps = await readTemps();
       sample.temp = temps.length ? summarizeTemps(temps) : null;
     }
-    return { sample, cpuTimes: c, netBytes: net };
+    if (config.showGpu) {
+      const gt = await probeI915(gpuState);
+      const rc6 = gt ? Number(await readTrim(`${gt}/rc6_residency_ms`)) : NaN;
+      if (gt && Number.isFinite(rc6)) {
+        const dRc6 = Number.isFinite(prev?.rc6Ms) ? rc6 - prev.rc6Ms : null;
+        const dt = prev ? (now - prev.sample.t) / 1000 : 0;
+        const busy = dRc6 !== null && dt > 0 ? Math.max(0, Math.min(100, (1 - dRc6 / (dt * 1000)) * 100)) : null;
+        const cur = Number(await readTrim(`${gt}/rps_cur_freq_mhz`));
+        const max = Number(await readTrim(`${gt}/rps_max_freq_mhz`));
+        const act = Number(await readTrim(`${gt}/rps_act_freq_mhz`));
+        sample.gpu = {
+          busy,
+          curMhz: Number.isFinite(cur) ? Math.round(cur) : null,
+          maxMhz: Number.isFinite(max) ? Math.round(max) : null,
+          actMhz: Number.isFinite(act) ? Math.round(act) : null,
+        };
+        rc6Ms = rc6;
+      }
+    }
+    return { sample, cpuTimes: c, netBytes: net, rc6Ms };
   };
 
   const tick = async () => {
