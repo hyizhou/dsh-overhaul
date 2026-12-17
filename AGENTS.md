@@ -1,8 +1,20 @@
 # 项目说明
 
-当前目录（`/workspace/Plugin/dsh_oh`）**本身就是一个 DeepSeek Harness（DSH）插件项目**：插件包名为 `dsh-overhaul`（目录 `dsh_oh`，界面显示名 `小鲸鱼大修`）。项目内不再拆分多个插件，所有功能以「功能点」形式共存于这一个插件内，可通过插件行 `dsh-overhaul` 的 `config` 独立开关。
+当前目录（`/workspace/Plugin/dsh_oh`）**本身就是一个 DeepSeek Harness（DSH）插件项目**：插件包名为 `dsh-overhaul`（目录 `dsh_oh`，界面显示名 `小鲸鱼大修`，仓库 `hyizhou/dsh-overhaul`）。项目内不再拆分多个插件，所有功能以「功能点」形式共存于这一个插件内。
 
-现有功能点：技能管理器（`skillManager`）、浮窗资源监控（`floatMonitor`）、隐藏登录入口（`loginHider`）。功能说明见 `docs/DETAIL.md`，结构与开发方式见 `docs/DEVELOPMENT.md`。
+每个功能点是一个**子路径插件 + 独立 Loader 行**（见 `cordis.patch.yml`），在插件详情页「包含的组件」中各占一行，可单独开关、各有图标与配置：
+
+| 功能点 | 组件行 id | 子路径插件 |
+| --- | --- | --- |
+| 技能管理器 | `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` |
+| 浮窗资源监控 | `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` |
+| 隐藏登录入口 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` |
+| 消息编辑与重试 | `dsh-overhaul-message-retry` | `dsh-overhaul/message-retry` |
+| 个性化（设置页编辑全局 `AGENTS.md`） | `dsh-overhaul-personalization` | `dsh-overhaul/personalization` |
+
+第一行裸包名行 `dsh-overhaul`（包根 `index.js`）**不是功能点，不可删、不可关**：DSH 的 client-modules 只从「行名恰为裸包名」的行发现包的 `client.js`，去掉它整个包的前端 UI 都不会下发且无任何报错；它同时承载隐藏登录入口的 Host 侧开关协调器。
+
+功能说明见 `docs/DETAIL.md`；目录结构、组件行与开发方式见 `docs/DEVELOPMENT.md`。
 
 # 工作规则
 
@@ -13,3 +25,5 @@
 - 之后向用户汇报这一情况，提示用户已有类似功能插件，避免重复开发。
 
 确认要开发后，新功能一律作为 `dsh-overhaul` 内的**新功能点**实现（参照 `docs/DEVELOPMENT.md`「如何新增一个功能点」），不再新建独立插件目录。
+
+功能点有增减或行为变化时，同步更新 `docs/DETAIL.md`、`README.md` 与本文件的组件表；安装前运行 `node scripts/validate.js` 自检。Git 提交遵循 `.git-commit-convention.md`（Conventional Commits，中文标题与正文）。
