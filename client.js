@@ -3538,8 +3538,7 @@ window.__ModuleLoader__.load({
       invalidRange: '时段「{name}」的时间范围不是有效的 HH:MM。',
       emptyRange: '时段「{name}」有个区间的开始与结束相同。',
       noRanges: '时段「{name}」至少要有一个时间区间。',
-      pillTitle: '本会话预估金额 {value}（按会话窗口默认模型、当前时段单价估算，不是账单）',
-      pillApproxTitle: '本会话预估金额约 {value}（按 pill 上的用量粗估；打开「用量」弹窗可见精确值）',
+      pillTitle: '本会话预估金额 {value}：会话窗口默认模型的单价 × 当前时段，不是账单',
       emptyCatalog: '当前没有可用的模型目录（DSH 未注册任何 provider）。已保存的单价仍会显示在下方。',
       noPrices: '还没有填写任何单价。',
       customTitle: '其它已保存单价',
@@ -3597,8 +3596,7 @@ window.__ModuleLoader__.load({
       invalidRange: 'Period "{name}" has a range that is not a valid HH:MM.',
       emptyRange: 'Period "{name}" has a range whose start equals its end.',
       noRanges: 'Period "{name}" needs at least one time range.',
-      pillTitle: 'Estimated cost of this session: {value} (default model, current period price; an estimate, not a bill)',
-      pillApproxTitle: 'Estimated cost of this session: about {value} (rough, from the compact usage on the pill; open the usage dialog for the exact figure)',
+      pillTitle: 'Estimated cost of this session: {value} (default model price × current period; an estimate, not a bill)',
       emptyCatalog: 'No model catalog is available (DSH has no registered provider). Saved prices are still listed below.',
       noPrices: 'No prices saved yet.',
       customTitle: 'Other saved prices',
@@ -3837,8 +3835,16 @@ window.__ModuleLoader__.load({
     /** 会话窗口不显示模型：用用户选的默认模型估算（按给定时刻的时段价）。 */
     function defaultPrice(hhmm) {
       const data = pricingBox.data;
-      if (!data || !data.defaultKey || !data.prices) return null;
-      return resolveEntry(data.prices, data.periods, data.defaultKey, hhmm);
+      if (!data || !data.prices) return null;
+      // 没选默认模型时：只有唯一一个模型有价就用它（省得非去点 ★）；
+      // 多个模型有价又没选 → 不猜，不显示会话金额。
+      let key = data.defaultKey;
+      if (!key) {
+        const keys = Object.keys(data.prices);
+        if (keys.length !== 1) return null;
+        key = keys[0];
+      }
+      return resolveEntry(data.prices, data.periods, key, hhmm);
     }
 
     /** 单价 → 金额；单价条目至少有一项大于 0 才算「填了」。 */
@@ -3876,10 +3882,8 @@ window.__ModuleLoader__.load({
     // label 文本形如「用量 2.1M tok · 缓存命中 97%」（formatTokens 压缩格式，{value}K / {value}M 各语言一致）。
     // 我们在 label 末尾追加一个同款「· ≈ 0.12」副读数，不改动宿主自己的节点。
     //
-    // token 来源两级：
-    //   1. 用户点开过会话弹窗 → dl 挂载时缓存了精确的四个桶数 → 精确计算
-    //   2. 没点开过 → 从 pill 文本的压缩总量 + 缓存命中百分比粗估（无法区分输入 / 输出比例，
-    //      剩余部分按输入价与输出价里较高的那个算，宁高不低），title 标明「估算」
+    // 只用精确值：用户打开过会话弹窗后，dl 挂载时缓存了精确的四个桶数，pill 直接按它算；
+    // 没打开过就不显示（pill 自己的读数是压缩格式 2.1M，不够算，也不做粗估）。
     // 时段按当前时刻判定（pill 是实时总量，没有「消息时刻」），每分钟刷新一次跨过时段边界自动切换。
 
     const PILL_SELECTOR = '[data-composer-stat="usage"]';
@@ -3893,28 +3897,15 @@ window.__ModuleLoader__.load({
     const pillExact = new Map();
     let pillTimer = null;
 
-    /**
-     * 从 pill label 文本解析 { total, cacheHit }。
-     * 总量：文本里第一个带 K / M 后缀的数字（tok 单位）；cacheHit：「97%」。
-     * 压缩格式的 scaled() 对 ≥100 取整、<100 保留一位小数，所以 2.1M 误差 ±2.4%、345K 误差 ±0.15%。
-     */
-    function parsePillText(text) {
-      const m = /([\d.,]+)\s*([KM])\b/i.exec(text) || /([\d.,]+)\s*tok\b/i.exec(text);
-      let total = NaN;
-      if (m) {
-        const raw = Number(String(m[1]).replace(/,/g, ''));
-        const unit = (m[2] || '').toUpperCase();
-        total = raw * (unit === 'M' ? 1e6 : unit === 'K' ? 1e3 : 1);
+    /** pill label 里宿主自己的读数文本（排除我们注入的「· 金额」两段）。 */
+    function hostReadingOf(label) {
+      let text = '';
+      for (const node of label.childNodes) {
+        if (node.nodeType === 1 && node.hasAttribute(PILL_ATTR)) continue;
+        if (node.nodeType === 1 && node.hasAttribute(PILL_ATTR + '-sep')) continue;
+        text += node.textContent;
       }
-      const pct = /(\d+(?:\.\d+)?)\s*%/.exec(text);
-      return { total: total, cacheHit: pct ? Number(pct[1]) / 100 : NaN };
-    }
-
-    /** 压缩总量 + 缓存命中率 → 粗估桶数。剩余部分记为 input（单价选择在 syncPill 里按高价处理）。 */
-    function estimateBucketsFromPill(parsed) {
-      const total = parsed.total;
-      const cacheRead = Number.isFinite(parsed.cacheHit) ? total * parsed.cacheHit : 0;
-      return { input: Math.max(0, total - cacheRead), cacheRead: cacheRead, cacheWrite: 0, output: 0 };
+      return text;
     }
 
     function pillLabel(pill) {
@@ -3932,28 +3923,26 @@ window.__ModuleLoader__.load({
       const data = pricingBox.data;
       const label = pillLabel(pill);
       if (!data || !label) { removePillMark(pill); return; }
-      let buckets;
-      let approximate = false;
-      const exact = pillExact.get(pill);
-      if (exact) {
-        buckets = exact;
-      } else {
-        const parsed = parsePillText(label.textContent || '');
-        if (!Number.isFinite(parsed.total) || parsed.total <= 0) { removePillMark(pill); return; }
-        buckets = estimateBucketsFromPill(parsed);
-        approximate = true;
+      // 只在拿到精确桶数（用户打开过会话弹窗）后才显示；pill 自己的压缩读数不够算，不粗估。
+      const cached = pillExact.get(pill);
+      if (cached) {
+        // 宿主的读数（用量 / 缓存命中）变了说明会话又跑了新一轮：缓存的桶数已过期，作废并摘掉读数，
+        // 等用户下次打开弹窗再按新的精确值显示。
+        const text = hostReadingOf(label);
+        if (text !== cached.reading) {
+          pillExact.delete(pill);
+          removePillMark(pill);
+          return;
+        }
       }
-      // 会话 pill 不显示模型：走默认模型，按当前时刻判时段
-      let entry = defaultPrice(nowClock());
+      if (!cached) { removePillMark(pill); return; }
+      const buckets = cached.buckets;
+      // 会话 pill 不显示模型：走默认模型（或唯一有价的模型），按当前时刻判时段
+      const entry = defaultPrice(nowClock());
       if (!entry) { removePillMark(pill); return; }
-      if (approximate) {
-        // 粗估无法区分输入 / 输出：剩余 token 按两者较高的单价算
-        const higher = Math.max(entry.input || 0, entry.output || 0);
-        entry = Object.assign({}, entry, { input: higher, output: higher });
-      }
       const costs = computeCosts(buckets, entry);
       if (!costs) { removePillMark(pill); return; }
-      const text = (approximate ? '≈ ' : '') + formatMoney(costs.total);
+      const text = formatMoney(costs.total);
       let mark = pillMarks.get(pill);
       if (!mark) {
         const sep = document.createElement('span');
@@ -3970,7 +3959,7 @@ window.__ModuleLoader__.load({
         pillMarks.set(pill, mark);
       }
       mark.span.textContent = text;
-      mark.span.title = approximate ? t('pillApproxTitle', { value: text }) : t('pillTitle', { value: text });
+      mark.span.title = t('pillTitle', { value: text });
     }
 
     function removePillMark(pill) {
@@ -4058,7 +4047,11 @@ window.__ModuleLoader__.load({
       // 会话级 dl 的桶数是精确的：缓存下来给常驻 pill 用（pill 自己的文本只有压缩值）。
       if (parsed && dl.hasAttribute('data-session-stats-usage')) {
         const pill = pillForDl(dl);
-        if (pill && pill.matches(PILL_SELECTOR)) pillExact.set(pill, parsed.buckets);
+        if (pill && pill.matches(PILL_SELECTOR)) {
+          const label = pillLabel(pill);
+          // 连同当时 pill 上的宿主读数一起记，用来判断缓存是否过期
+          pillExact.set(pill, { buckets: parsed.buckets, reading: label ? hostReadingOf(label) : '' });
+        }
         // dl 挂载 / 刷新时 pill 读数也刷一次（dl 在 React 的 label 更新之前就能读到精确值）
         syncAllPills(t);
       }
