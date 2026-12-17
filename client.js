@@ -208,14 +208,7 @@ window.__ModuleLoader__.load({
 .sm-head-actions{display:flex;gap:8px;flex:none;align-items:center}
 .sm-title{font-size:19px;font-weight:700;line-height:1.3;margin:0}
 .sm-sub{font-size:12.5px;color:var(--dsw-alias-label-secondary);margin-top:3px;line-height:1.5}
-.sm-sub-meta{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:4px}
 .sm-sub-code{font-family:'SF Mono',ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dsw-alias-label-primary);word-break:break-all}
-.sm-sub-ro,.sm-sub-warn,.sm-sub-err{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
-.sm-sub-ro{color:var(--dsw-alias-label-secondary)}
-.sm-sub-warn{color:var(--dsw-alias-brand-primary)}
-.sm-sub-err{color:var(--dsw-static-danger)}
-.sm-sub-ro svg,.sm-sub-warn svg,.sm-sub-err svg{width:12px;height:12px}
-.sm-sub-sep{opacity:.45;padding:0 2px}
 .sm-sec-where{font-family:'SF Mono',ui-monospace,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);opacity:.85;margin-left:2px}
 .sm-actions{display:flex;gap:8px;flex:none;padding-top:2px}
 .sm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid transparent;padding:8px 14px;line-height:1.2;font-family:inherit;transition:background .15s,border-color .15s,box-shadow .15s,opacity .15s,filter .15s}
@@ -321,23 +314,12 @@ window.__ModuleLoader__.load({
 .sm-dot{width:8px;height:8px;border-radius:50%;flex:none}
 /* ── 技能工作台 ── */
 .sm-wb{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
-.sm-wb-banner{display:flex;gap:8px;align-items:flex-start;border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.55;border:1px solid}
-.sm-wb-banner svg{flex:none;margin-top:2px}
-.sm-wb-banner-main{flex:1;min-width:0}
-.sm-wb-banner-main ul{margin:4px 0 0;padding-left:16px}
-.sm-wb-banner-main li{margin:2px 0}
-.sm-wb-banner-hard{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent)}
-.sm-wb-banner-hard svg{color:var(--dsw-alias-state-error-primary)}
-.sm-wb-banner-soft{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 6%,transparent)}
-.sm-wb-banner-soft svg{color:var(--dsw-alias-brand-primary)}
 .sm-wb-body{flex:1;min-height:0;display:grid;grid-template-columns:260px minmax(0,1fr);gap:12px}
 .sm-wb-tree{display:flex;flex-direction:column;min-height:0;border-radius:14px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .sm-wb-tree-head{display:flex;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px;font-weight:600;min-width:0}
 .sm-wb-tree-head-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'SF Mono',Consolas,monospace}
 .sm-wb-tree-scroll{flex:1;min-height:0;overflow:auto;padding:6px 4px}
 .sm-wb-tree-foot{display:flex;gap:6px;padding:8px;border-top:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
-.sm-wb-tree-hint{padding:8px 10px;font-size:11.5px;color:var(--dsw-alias-label-secondary);line-height:1.5;border-top:1px solid var(--dsw-alias-border-l1)}
-.sm-wb-tree-hint b{color:var(--dsw-alias-label-primary);font-weight:600}
 .sm-wb-row{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;font-size:12.5px;cursor:pointer;user-select:none;color:var(--dsw-alias-label-primary);min-height:28px}
 .sm-wb-row:hover{background:var(--dsw-alias-bg-layer-2)}
 .sm-wb-row-on,.sm-wb-row-on:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}
@@ -372,7 +354,7 @@ window.__ModuleLoader__.load({
 .sm-wb-center-title{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .sm-wb-center-sub{font-size:12px;line-height:1.6}
 .sm-wb-center-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.sm-wb-foot{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 60%,transparent);flex-wrap:wrap}
+.sm-wb-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 60%,transparent);flex-wrap:wrap}
 .sm-wb-status{flex:1;font-size:12px;color:var(--dsw-alias-label-secondary);display:flex;align-items:center;gap:6px;min-width:0}
 .sm-wb-status[data-dirty]{color:var(--dsw-alias-brand-primary)}
 .sm-wb-status[data-error]{color:var(--dsw-alias-state-error-primary)}
@@ -594,24 +576,6 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'sm-btn sm-btn-ghost', disabled: busy, onClick: props.onClose }, '取消'),
             h('button', { type: 'submit', className: 'sm-btn sm-btn-primary', disabled: busy || !valid },
               busy ? h('span', { className: 'sm-spin' }) : null, props.submitLabel || '确定'))));
-    }
-
-    /** 宿主识别问题横幅：hard（宿主会忽略）/ soft（建议）分开。 */
-    function IssuesBanner(props) {
-      const issues = props.issues || [];
-      const hard = issues.filter(function (i) { return i.hard; });
-      const soft = issues.filter(function (i) { return !i.hard; });
-      if (hard.length === 0 && soft.length === 0) return null;
-      const render = function (list, kind, icon, title) {
-        return h('div', { className: 'sm-wb-banner sm-wb-banner-' + kind, role: kind === 'hard' ? 'alert' : undefined },
-          icon,
-          h('div', { className: 'sm-wb-banner-main' },
-            h('div', null, title),
-            h('ul', null, list.map(function (i, idx) { return h('li', { key: idx }, i.message); }))));
-      };
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-        hard.length ? render(hard, 'hard', h(IcWarn), '宿主不会识别这个技能（保存 SKILL.md 后仍会被忽略，直到以下问题修复）') : null,
-        soft.length ? render(soft, 'soft', h(IcInfo), '建议检查') : null);
     }
 
     // ── 文件树 ───────────────────────────────────────────────────
@@ -1127,7 +1091,6 @@ window.__ModuleLoader__.load({
           },
         });
         footBar = h('div', { className: 'sm-wb-foot' },
-          h('span', { className: 'sm-wb-status' }, 'frontmatter 的 name 会随上方目录名同步；description 必填，否则宿主会忽略这个技能'),
           h('button', { className: 'sm-btn sm-btn-primary', disabled: creating || !nameOk, onClick: handleCreate },
             creating ? h('span', { className: 'sm-spin' }) : h(IcPlus), creating ? '创建中…' : '创建技能'));
       } else if (fileStatus === 'loading') {
@@ -1142,7 +1105,7 @@ window.__ModuleLoader__.load({
         contentBody = h('div', { className: 'sm-wb-center' },
           h(IcFolder, null),
           h('div', { className: 'sm-wb-center-title' }, selected + '/'),
-          h('div', { className: 'sm-wb-center-sub' }, '文件夹 · ' + kids.length + ' 项 · ' + countFiles(selectedNode || { type: 'dir', children: [] }) + ' 个文件'),
+          h('div', { className: 'sm-wb-center-sub' }, kids.length + ' 项 · ' + countFiles(selectedNode || { type: 'dir', children: [] }) + ' 个文件'),
           canEditFiles
             ? h('div', { className: 'sm-wb-center-actions' },
                 h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: function () { setDialog({ kind: 'new-file', dir: selected }); } }, h(IcNewFile), '在这里新建文件'),
@@ -1178,8 +1141,8 @@ window.__ModuleLoader__.load({
           h(IcFile, null),
           h('div', { className: 'sm-wb-center-title' }, file.tooLarge ? '文件过大' : '二进制文件'),
           h('div', { className: 'sm-wb-center-sub' }, file.tooLarge
-            ? fmtBytes(file.size) + ' · 超过 1 MiB 预览上限，下载后查看'
-            : (file.mime || 'application/octet-stream') + ' · ' + fmtBytes(file.size) + ' · 下载后查看'),
+            ? fmtBytes(file.size)
+            : (file.mime || 'application/octet-stream') + ' · ' + fmtBytes(file.size)),
           h('div', { className: 'sm-wb-center-actions' },
             h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: function () { triggerDownload(SM_API.rawUrl(directory, name, selected, true)); } }, h(IcDownload), '下载')));
       }
@@ -1223,7 +1186,7 @@ window.__ModuleLoader__.load({
         footBar = h('div', { className: 'sm-wb-foot' },
           h('span', { className: 'sm-wb-status', 'data-dirty': dirty || undefined },
             dirty ? h('span', { className: 'sm-wb-dirty' }) : null,
-            conflict ? '存在冲突，请在上方选择' : dirty ? '未保存 · Ctrl/⌘+S 保存' : '与磁盘一致'),
+            conflict ? '有冲突' : dirty ? '未保存' : ''),
           h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', disabled: saving || !dirty, onClick: revert }, '放弃修改'),
           h('button', { className: 'sm-btn sm-btn-primary sm-btn-sm', disabled: saving || !dirty || !!conflict, onClick: function () { void save('check'); } },
             saving ? h('span', { className: 'sm-spin' }) : null, saving ? '保存中…' : '保存'));
@@ -1250,12 +1213,10 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sm-wb-tree-head' }, h(IcFolder), h('span', { className: 'sm-wb-tree-head-name' }, newNameTrim || '<目录名>'), h('span', { className: 'sm-count' }, '1')),
           h('div', { className: 'sm-wb-tree-scroll' },
             h('div', { className: 'sm-wb-row sm-wb-row-on sm-wb-row-skill', style: { paddingLeft: '8px' } }, h(IcSkillMd), h('span', { className: 'sm-wb-row-name' }, 'SKILL.md')),
-            h('div', { className: 'sm-wb-row', style: { paddingLeft: '8px', cursor: 'default', opacity: '.55' } }, h(IcFolder), h('span', { className: 'sm-wb-row-name' }, 'scripts/'), h('span', { className: 'sm-wb-row-size' }, '创建后')),
-            h('div', { className: 'sm-wb-row', style: { paddingLeft: '8px', cursor: 'default', opacity: '.55' } }, h(IcFolder), h('span', { className: 'sm-wb-row-name' }, 'references/'), h('span', { className: 'sm-wb-row-size' }, '创建后')),
-            h('div', { className: 'sm-wb-row', style: { paddingLeft: '8px', cursor: 'default', opacity: '.55' } }, h(IcFolder), h('span', { className: 'sm-wb-row-name' }, 'assets/'), h('span', { className: 'sm-wb-row-size' }, '创建后'))),
-          h('div', { className: 'sm-wb-tree-hint' }, '技能不止一个 SKILL.md：脚本放 ', h('b', null, 'scripts/'), '，按需阅读的材料放 ', h('b', null, 'references/'), '，图片等资源放 ', h('b', null, 'assets/'), '。SKILL.md 用相对路径引用它们，模型用到时才读取 / 执行。'));
+            h('div', { className: 'sm-wb-row', style: { paddingLeft: '8px', cursor: 'default', opacity: '.55' } }, h(IcFolder), h('span', { className: 'sm-wb-row-name' }, 'scripts/')),
+            h('div', { className: 'sm-wb-row', style: { paddingLeft: '8px', cursor: 'default', opacity: '.55' } }, h(IcFolder), h('span', { className: 'sm-wb-row-name' }, 'references/')),
+            h('div', { className: 'sm-wb-row', style: { paddingLeft: '8px', cursor: 'default', opacity: '.55' } }, h(IcFolder), h('span', { className: 'sm-wb-row-name' }, 'assets/'))));
       } else {
-        const ignored = (tree && tree.ignored) || [];
         treePane = h('div', { className: 'sm-wb-tree' },
           h('div', { className: 'sm-wb-tree-head' },
             h(IcFolder),
@@ -1266,21 +1227,16 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'sm-wb-tree-scroll' },
                 h('div', { className: 'sm-wb-row sm-wb-row-on sm-wb-row-skill', style: { paddingLeft: '8px' } }, h(IcSkillMd), h('span', { className: 'sm-wb-row-name' }, 'SKILL.md'), h('span', { className: 'sm-wb-row-size' }, fmtBytes(file && file.size))),
                 h('div', { className: 'sm-wb-center', style: { height: 'auto', padding: '18px 12px' } },
-                  h('div', { className: 'sm-wb-center-sub' }, '单文件技能（', h('span', { className: 'sm-path' }, name + '.md'), '）只有一个文件，没有 scripts / references 等附属目录。'),
                   writable
-                    ? [h('div', { className: 'sm-wb-center-actions', key: 'btn' }, h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: handleConvert }, h(IcNewFolder), '转换成目录形式')),
-                       h('div', { className: 'sm-wb-center-sub', key: 'more' }, '转换后就能添加脚本与引用文件')]
-                    : h('div', { className: 'sm-wb-center-sub' }, '这个目录只读，无法转换。')))
+                    ? h('div', { className: 'sm-wb-center-actions' }, h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: handleConvert }, h(IcNewFolder), '转换成目录形式'))
+                    : null))
             : treeLoading && !tree
               ? h('div', { className: 'sm-wb-center', style: { height: 'auto', padding: '18px' } }, h('span', { className: 'sm-spin' }))
               : treeRoot
                 ? h('div', { className: 'sm-wb-tree-scroll' }, renderTree(treeRoot, 0),
-                    tree.truncated ? h('div', { className: 'sm-wb-pre-note' }, '文件过多，仅显示前 2000 项') : null,
-                    ignored.length ? h('div', { className: 'sm-wb-pre-note' }, '已忽略：' + ignored.join('、')) : null)
+                    tree.truncated ? h('div', { className: 'sm-wb-pre-note' }, '仅显示前 2000 项') : null)
                 : null,
-          treeFooter,
-          readOnly || isFlat ? null
-              : h('div', { className: 'sm-wb-tree-hint' }, '改 ', h('b', null, 'SKILL.md'), '：宿主下次查找技能即生效；改脚本 / 引用：模型下次读取即生效。可以把文件拖到右侧上传。'));
+          treeFooter);
       }
 
       // ── 页头 ──
@@ -1296,44 +1252,11 @@ window.__ModuleLoader__.load({
               : (writable ? h('button', { key: 'del', className: 'sm-btn sm-btn-danger', onClick: props.onRequestDelete, title: '删除整个技能目录' }, h(IcTrash), '删除技能') : null),
           ];
 
-      const hardIssues = (skill && skill.issues || []).filter(function (i) { return i.hard; });
-
-      // 页头副标题：一行人话说清「在哪 · 能不能改 · 有什么」，不再堆术语 chip
-      const joinParts = function (parts) {
-        const out = [];
-        parts.filter(Boolean).forEach(function (part, i) {
-          if (i > 0) out.push(h('span', { key: 'sep' + i, className: 'sm-sub-sep' }, '·'));
-          out.push(part);
-        });
-        return out;
-      };
-      const breakdown = skill && skill.files ? [
-        skill.files.scripts ? '脚本 ' + skill.files.scripts : null,
-        skill.files.references ? '引用 ' + skill.files.references : null,
-        skill.files.assets ? '资源 ' + skill.files.assets : null,
-        skill.files.other ? '其它 ' + skill.files.other : null,
-      ].filter(Boolean).join(' · ') : '';
-      const skillSub = !isCreate && skill ? h('span', { className: 'sm-sub-meta' }, joinParts([
-        h('span', { key: 'path', className: 'sm-sub-code', title: skill.displayPath }, skill.displayPath || ''),
-        readOnly
-          ? h('span', { key: 'ro', className: 'sm-sub-ro' }, h(IcLock), '只读 · 由外部工具维护，这里只能查看')
-          : null,
-        isFlat
-          ? h('span', { key: 'fmt' }, '单文件技能，没有附属文件')
-          : h('span', { key: 'fmt' }, skill.files && skill.files.count
-            ? 'SKILL.md + ' + skill.files.count + ' 个附属文件' + (breakdown ? '（' + breakdown + '）' : '')
-            : '只有 SKILL.md'),
-        skill.frontmatter && skill.frontmatter.modelInvocable === false
-          ? h('span', { key: 'mi', className: 'sm-sub-warn', title: 'frontmatter 里 disable-model-invocation: true' }, '模型不可调用')
-          : null,
-        skill.frontmatter && skill.frontmatter.userInvocable === false
-          ? h('span', { key: 'ui', className: 'sm-sub-warn', title: 'frontmatter 里 user-invocable: false' }, '用户不可调用')
-          : null,
-        hardIssues.length ? h('span', { key: 'hi', className: 'sm-sub-err' }, h(IcWarn), '宿主未识别') : null,
-      ])) : null;
+      // 页头副标题只放路径；只读 / 单文件 / 识别问题不写在这里（没有编辑按钮本身就是只读的信号，问题在列表卡片上标）
+      const skillSub = !isCreate && skill ? h('span', { className: 'sm-sub-code', title: skill.displayPath }, skill.displayPath || '') : undefined;
 
       return h(SmPage, { fill: true, wide: true, toast: props.toast },
-        h(SmPageHead, { onBack: requestBack, title: isCreate ? '创建技能' : (skill.skillName || name), sub: isCreate ? '先写 SKILL.md，创建后可以继续添加脚本与引用文件' : skillSub }, headChildren),
+        h(SmPageHead, { onBack: requestBack, title: isCreate ? '创建技能' : (skill.skillName || name), sub: skillSub }, headChildren),
         isCreate
           ? h('div', { className: 'sm-wb-name' },
               h('label', { htmlFor: 'sm-new-name' }, '目录名'),
@@ -1345,7 +1268,6 @@ window.__ModuleLoader__.load({
                newTouched && !newNameTrim ? h('div', { className: 'sm-wb-name-err' }, '目录名不能为空') : null,
               newTouched && newNameTrim && !nameOk ? h('div', { className: 'sm-wb-name-err' }, '仅限小写字母、数字与连字符') : null)
           : null,
-        !isCreate && skill ? h(IssuesBanner, { issues: skill.issues }) : null,
         h('div', {
           className: 'sm-wb-body',
           onDragOver: function (e) { if (!canEditFiles) return; e.preventDefault(); setDragOver(true); },
@@ -1798,8 +1720,8 @@ window.__ModuleLoader__.load({
                 onChange: function (e) { setQuery(e.target.value); },
               }))
           : null,
-        renderSection('DSH 技能', dshSkills, 'dsh', '点击右上角「创建技能」或「导入」开始', '$DSH_HOME/skills'),
-        renderSection('Agent 技能', agentSkills, 'agent', '这个目录由外部工具维护，这里只读', '~/.agents/skills · 只读'),
+        renderSection('DSH 技能', dshSkills, 'dsh', '点击右上角「创建技能」或「导入」', '$DSH_HOME/skills'),
+        renderSection('Agent 技能', agentSkills, 'agent', null, '~/.agents/skills'),
         pendingDelete
           ? h('div', { className: 'sm-confirm' },
               h('div', { className: 'sm-confirm-main' },
