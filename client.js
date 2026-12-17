@@ -3519,6 +3519,25 @@ window.__ModuleLoader__.load({
       priceOutput: '输出',
       defaultLabel: '会话窗口默认',
       defaultHint: '整个会话的「Token 用量」窗口不显示模型，用这里选中的模型估算。',
+      basePrice: '基础',
+      addPeriod: '添加时段',
+      periodName: '时段名称',
+      periodNamePlaceholder: '时段名，如 高峰',
+      removePeriod: '删除时段（该时段下填的单价会一并删除）',
+      rangeFrom: '开始',
+      rangeTo: '结束',
+      removeRange: '删除这个区间',
+      crossMidnight: '跨午夜',
+      crossMidnightHint: '结束早于开始，表示跨过零点（如 23:00–07:00）',
+      periodOverlap: '同时段的区间互相重叠，请调整；重叠时按列表顺序取先命中的时段。',
+      fallsBackToBase: '留空则沿用基础价 {value}',
+      invalidPeriodId: '有时段的 id 不合法（只能用字母、数字、- 和 _）。',
+      duplicatePeriod: '时段「{name}」的 id 与另一个时段重复。',
+      invalidPeriodProvider: '时段「{name}」没有绑定有效的提供方。',
+      invalidPeriodName: '有时段没填名称。',
+      invalidRange: '时段「{name}」的时间范围不是有效的 HH:MM。',
+      emptyRange: '时段「{name}」有个区间的开始与结束相同。',
+      noRanges: '时段「{name}」至少要有一个时间区间。',
       emptyCatalog: '当前没有可用的模型目录（DSH 未注册任何 provider）。已保存的单价仍会显示在下方。',
       noPrices: '还没有填写任何单价。',
       customTitle: '其它已保存单价',
@@ -3539,6 +3558,7 @@ window.__ModuleLoader__.load({
       saving: '保存中…',
       shortcutHint: 'Ctrl/⌘ + S 保存',
       estimateHint: '单价均为每 100 万 token 的金额；未填写的单价按 0 计算，「缓存写入」未填时按「输入」单价计算。金额是本地估算，不是账单。整行留空的模型不会保存。输入框不响应滚轮，请直接键入数字。',
+      periodHint: '峰谷：同一提供方的模型共用一组时段（如 高峰 07:00–23:00、谷时 23:00–07:00，结束早于开始即跨午夜）。给模型切到时段页签填差异价，留空的项沿用基础价。弹窗按该条消息发出的时刻判定落在哪个时段。',
       effectHint: '保存后对新打开的用量弹窗立即生效；已经打开的弹窗关掉再打开即可刷新。',
       dialogSection: '预估金额',
       dlgCache: '缓存',
@@ -3556,6 +3576,25 @@ window.__ModuleLoader__.load({
       priceOutput: 'Output',
       defaultLabel: 'Session dialog default',
       defaultHint: 'The session Token usage dialog shows no model; the model selected here estimates it.',
+      basePrice: 'Base',
+      addPeriod: 'Add period',
+      periodName: 'Period name',
+      periodNamePlaceholder: 'Period name, e.g. Peak',
+      removePeriod: 'Remove period (prices entered under it are removed too)',
+      rangeFrom: 'Start',
+      rangeTo: 'End',
+      removeRange: 'Remove this range',
+      crossMidnight: 'crosses midnight',
+      crossMidnightHint: 'End before start means the range wraps past midnight (e.g. 23:00–07:00)',
+      periodOverlap: 'Ranges of periods overlap; adjust them. When overlapping, the first matching period in list order wins.',
+      fallsBackToBase: 'Leave empty to use the base price {value}',
+      invalidPeriodId: 'A period id is invalid (letters, digits, - and _ only).',
+      duplicatePeriod: 'Period "{name}" has the same id as another period.',
+      invalidPeriodProvider: 'Period "{name}" is not bound to a valid provider.',
+      invalidPeriodName: 'A period has no name.',
+      invalidRange: 'Period "{name}" has a range that is not a valid HH:MM.',
+      emptyRange: 'Period "{name}" has a range whose start equals its end.',
+      noRanges: 'Period "{name}" needs at least one time range.',
       emptyCatalog: 'No model catalog is available (DSH has no registered provider). Saved prices are still listed below.',
       noPrices: 'No prices saved yet.',
       customTitle: 'Other saved prices',
@@ -3576,6 +3615,7 @@ window.__ModuleLoader__.load({
       saving: 'Saving…',
       shortcutHint: 'Ctrl/⌘ + S to save',
       estimateHint: 'All prices are per 1M tokens; empty prices count as 0, and an empty "cache write" price falls back to the input price. Amounts are local estimates, not a bill. Models left entirely empty are not saved. Inputs ignore the mouse wheel; type the number directly.',
+      periodHint: 'Peak / off-peak: models of one provider share a set of periods (e.g. Peak 07:00–23:00, Off-peak 23:00–07:00; an end before the start wraps past midnight). Switch a model to a period tab to enter differing prices; empty fields use the base price. The dialog picks the period by the time the message was sent.',
       effectHint: 'Savings apply to newly opened usage dialogs immediately; close and reopen one to refresh.',
       dialogSection: 'Estimated cost',
       dlgCache: 'Cache',
@@ -3589,10 +3629,8 @@ window.__ModuleLoader__.load({
     /** 弹窗注入共用的单价缓存；设置页保存成功后同步更新。 */
     const pricingBox = { data: null, revision: null };
 
-    /** 价格键：与弹窗「提供方 / 模型」同格式，也是文件 prices 的键。 */
-    function priceKeyOf(provider, model) {
-      return provider + '/' + model;
-    }
+    /** 四个单价字段（引擎与设置页共用）。 */
+    const CE_PRICE_KEYS = ['input', 'cacheRead', 'cacheWrite', 'output'];
 
     /** 读取一份价格数据里的安全副本：{ prices, defaultKey }。 */
     function normalizeData(data) {
@@ -3602,16 +3640,77 @@ window.__ModuleLoader__.load({
       for (const key of Object.keys(raw)) {
         const entry = raw[key];
         if (!entry || typeof entry !== 'object') continue;
+        // 槽位：base + 各时段 id；每个槽位是一组价格。
         const clean = {};
-        for (const field of ['input', 'cacheRead', 'cacheWrite', 'output']) {
-          if (typeof entry[field] === 'number' && Number.isFinite(entry[field]) && entry[field] >= 0) clean[field] = entry[field];
+        for (const slot of Object.keys(entry)) {
+          const group = entry[slot];
+          if (!group || typeof group !== 'object') continue;
+          const g = {};
+          for (const field of CE_PRICE_KEYS) {
+            if (typeof group[field] === 'number' && Number.isFinite(group[field]) && group[field] >= 0) g[field] = group[field];
+          }
+          if (Object.keys(g).length > 0) clean[slot] = g;
         }
         if (Object.keys(clean).length > 0) prices[key] = clean;
       }
-      const defaultKey = typeof source.defaultKey === 'string' && source.defaultKey in prices ? source.defaultKey : null;
-      return { prices: prices, defaultKey: defaultKey };
+      const periods = [];
+      const rawPeriods = Array.isArray(source.periods) ? source.periods : [];
+      const seen = new Set();
+      for (const p of rawPeriods) {
+        if (!p || typeof p.id !== 'string' || seen.has(p.id)) continue;
+        if (typeof p.provider !== 'string' || !p.provider) continue;
+        const ranges = [];
+        for (const r of (Array.isArray(p.ranges) ? p.ranges : [])) {
+          if (!r || !/^\d{2}:\d{2}$/.test(r.from) || !/^\d{2}:\d{2}$/.test(r.to) || r.from === r.to) continue;
+          ranges.push({ from: r.from, to: r.to });
+        }
+        if (ranges.length === 0) continue;
+        seen.add(p.id);
+        periods.push({ id: p.id, provider: p.provider, name: typeof p.name === 'string' && p.name ? p.name : p.id, ranges: ranges });
+      }
+      const defaultKey = typeof source.defaultKey === 'string' && Object.prototype.hasOwnProperty.call(prices, source.defaultKey) ? source.defaultKey : null;
+      return { prices: prices, periods: periods, defaultKey: defaultKey };
     }
 
+    /** "HH:MM" → 当日分钟数。 */
+    function hhmmToMinutes(text) {
+      const m = /^(\d{2}):(\d{2})$/.exec(text);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+    }
+
+    /**
+     * 当前时刻落在该 provider 的哪个时段；没有时段或不落任何区间返回 null。
+     * 区间 [from, to)：to 可早于 from（跨午夜，如 23:00–07:00 = 两段 [23:00,24:00) ∪ [00:00,07:00)）。
+     */
+    function activePeriod(periods, provider, hhmm) {
+      const mins = hhmmToMinutes(hhmm);
+      if (!Number.isFinite(mins)) return null;
+      for (const p of periods) {
+        if (p.provider !== provider) continue;
+        for (const r of p.ranges) {
+          const a = hhmmToMinutes(r.from);
+          const b = hhmmToMinutes(r.to);
+          const hit = a < b ? mins >= a && mins < b : mins >= a || mins < b;
+          if (hit) return p;
+        }
+      }
+      return null;
+    }
+
+    /**
+     * 某条 route 在某时刻生效的单价：时段槽覆盖 base（字段级合并）。
+     * prices[key] 不存在返回 null；base 与时段槽都空也返回 null。
+     */
+    function resolveEntry(prices, periods, key, hhmm) {
+      const entry = prices && prices[key];
+      if (!entry) return null;
+      const merged = Object.assign({}, entry.base || {});
+      const slash = key.indexOf('/');
+      const provider = slash > 0 ? key.slice(0, slash) : '';
+      const period = activePeriod(periods, provider, hhmm);
+      if (period && entry[period.id]) Object.assign(merged, entry[period.id]);
+      return Object.keys(merged).length > 0 ? merged : null;
+    }
     /** 稳定序列化（键排序），供 dirty 比较；避免目录顺序与文件顺序不同造成假阳性。 */
     function stableStringify(value) {
       if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
@@ -3630,6 +3729,47 @@ window.__ModuleLoader__.load({
     function ddMainText(el) {
       const node = el.firstChild && el.firstChild.nodeType === 3 ? el.firstChild : el;
       return (node.textContent || '').trim();
+    }
+
+    /**
+     * 取弹窗对应消息的发生时刻（"HH:MM"），用于判定峰谷时段。
+     *
+     * 链路：dl 在 portal 面板里，面板 style 带 `position-anchor: --dsh-stat-xxx`；
+     * 用量 pill 根元素 style 带 `anchor-name: --dsh-stat-xxx`；pill 与时间 span 同在
+     * 一条 actions 行里（宿主 TurnTailNodeView 把 closing.time 与 usageAction 一起传给
+     * MessageIconActions）。时间 span 的文本由 formatMessageClock 生成：当天 "HH:mm"，
+     * 更早是 "日期模板 HH:mm"——时分总在末尾、24 小时制零填充，所以取末尾即可，
+     * 日期前缀是什么 locale 模板都无所谓。
+     *
+     * 会话级「Token 用量」弹窗没有单条消息，返回 null → 用当前时刻。
+     */
+    function messageClockOf(dl) {
+      try {
+        const panel = dl.closest && dl.closest('[style*="position-anchor"]');
+        if (!panel) return null;
+        const anchor = /position-anchor\s*:\s*(--[\w-]+)/.exec(panel.getAttribute('style') || '');
+        if (!anchor) return null;
+        const pill = document.querySelector('[style*="anchor-name: ' + anchor[1] + '"]');
+        if (!pill) return null;
+        const row = pill.parentElement;
+        if (!row) return null;
+        const spans = row.querySelectorAll('span');
+        for (const span of spans) {
+          const text = (span.textContent || '').trim();
+          const m = /(\d{2}:\d{2})$/.exec(text);
+          // 排除用量 pill 自己的「用量 2.1M tok」等：它们不以 HH:mm 结尾，正则自然不中
+          if (m && text.length <= 40) return m[1];
+        }
+      } catch {
+        // 任何 DOM 异常都不该影响金额注入本身
+      }
+      return null;
+    }
+
+    /** 当前本地时刻 "HH:MM"。 */
+    function nowClock() {
+      const d = new Date();
+      return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
     }
 
     function ddNumber(el) {
@@ -3672,24 +3812,24 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 取某条 route（"provider/model"）的单价条目；弹窗可能列多条 route，
+     * 取某条 route（"provider/model"）在 hhmm 时刻生效的单价；弹窗可能列多条 route，
      * 依次找第一条有价的（宿主 TurnTokenUsage.routes 是本轮用过的全部模型）。
      */
-    function priceForRoutes(routes) {
+    function priceForRoutes(routes, hhmm) {
       const data = pricingBox.data;
       if (!data || !data.prices) return null;
       for (const route of routes) {
-        const entry = data.prices[route];
+        const entry = resolveEntry(data.prices, data.periods, route, hhmm);
         if (entry) return entry;
       }
       return null;
     }
 
-    /** 会话窗口不显示模型：用用户选的默认模型估算。 */
-    function defaultPrice() {
+    /** 会话窗口不显示模型：用用户选的默认模型估算（按给定时刻的时段价）。 */
+    function defaultPrice(hhmm) {
       const data = pricingBox.data;
       if (!data || !data.defaultKey || !data.prices) return null;
-      return data.prices[data.defaultKey] || null;
+      return resolveEntry(data.prices, data.periods, data.defaultKey, hhmm);
     }
 
     /** 单价 → 金额；单价条目至少有一项大于 0 才算「填了」。 */
@@ -3706,8 +3846,8 @@ window.__ModuleLoader__.load({
     }
 
     /** 弹窗用哪条单价：有模型信息就按 route 精确找；会话窗口走默认模型。 */
-    function pickRule(parsed) {
-      return parsed.routes.length > 0 ? priceForRoutes(parsed.routes) : defaultPrice();
+    function pickRule(parsed, hhmm) {
+      return parsed.routes.length > 0 ? priceForRoutes(parsed.routes, hhmm) : defaultPrice(hhmm);
     }
 
     function formatMoney(value) {
@@ -3723,7 +3863,9 @@ window.__ModuleLoader__.load({
 
     // ── 弹窗注入 ────────────────────────────────────────────────
 
-    const injected = new WeakMap(); // dl → { nodes, ddCache, ddInput, ddOutput, ddTotal }
+    // dl → { nodes, dds, dts }。用 Map 而不是 WeakMap：卸载时要能遍历并把注进行从 DOM 里摘掉，
+    // 避免功能点快速 off→on 时新旧两个 Client 实例并存而双重注入。
+    const injected = new Map();
     const pendingLists = new Set();
     const pendingT = new Map(); // dl → t
     let flushScheduled = false;
@@ -3775,7 +3917,8 @@ window.__ModuleLoader__.load({
         return;
       }
       const parsed = parseUsageList(dl);
-      const rule = parsed ? pickRule(parsed) : null;
+      // 按消息发生时刻判定峰谷（账单按请求发出时间算）；拿不到时（会话级窗口）用当前时刻。
+      const rule = parsed ? pickRule(parsed, messageClockOf(dl) || nowClock()) : null;
       const costs = rule ? computeCosts(parsed.buckets, rule) : null;
       if (!costs) {
         removeInjected(dl);
@@ -3841,7 +3984,14 @@ window.__ModuleLoader__.load({
         }
       });
       observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-      return function () { observer.disconnect(); };
+      return function () {
+        observer.disconnect();
+        // 摘掉本实例注入的全部行；待刷新队列一并清空。
+        for (const dl of injected.keys()) removeInjected(dl);
+        injected.clear();
+        pendingLists.clear();
+        pendingT.clear();
+      };
     }
 
     /** 单价变化（保存 / 轮询）后刷新已打开的弹窗。 */
@@ -3888,6 +4038,29 @@ window.__ModuleLoader__.load({
      .ohce-input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
      .ohce-input::placeholder{color:var(--dsw-alias-label-tertiary);opacity:.7}
      .ohce-radio{grid-column:2;grid-row:1;justify-self:center;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+     /* 时段页签：基础 | 高峰 | 谷时 */
+     .ohce-tabs{grid-column:1 / -1;display:flex;gap:4px;flex-wrap:wrap;margin-top:-2px}
+     .ohce-tab{padding:2px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap}
+     @media(hover:hover){.ohce-tab:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}
+     .ohce-tab[data-active]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);font-weight:500}
+     .ohce-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+     /* 时段页签里留空的框：placeholder 显示回落的基础价（比普通 placeholder 更实一点，让人看出"会按这个算"） */
+     .ohce-input[data-fallback]::placeholder{color:var(--dsw-alias-label-secondary);opacity:.75}
+     .ohce-cell-fallback{margin-left:4px;color:var(--dsw-alias-label-tertiary);cursor:help}
+     /* 提供方下的时段编辑区 */
+     .ohce-periods{display:flex;flex-direction:column;gap:6px;padding:6px 0 2px}
+     .ohce-period{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 8px;border-radius:var(--dsw-radius-md,8px);border:1px dashed var(--dsw-alias-border-l2)}
+     .ohce-period[data-invalid]{border-color:var(--dsw-alias-state-warn-label)}
+     .ohce-period-head{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+     .ohce-period-name{width:120px;padding:3px 8px;font-size:12px;line-height:18px}
+     .ohce-period-del{flex:none}
+     .ohce-range{display:inline-flex;align-items:center;gap:4px}
+     .ohce-time{width:92px;padding:3px 8px;font-size:12px;line-height:18px}
+     .ohce-range-sep{color:var(--dsw-alias-label-tertiary)}
+     .ohce-range-tag{font-size:11px;line-height:14px;color:var(--dsw-alias-label-tertiary);cursor:help}
+     .ohce-period-warn{flex-basis:100%;font-size:11px;line-height:16px;color:var(--dsw-alias-state-warn-label)}
+     .ohce-period-add{align-self:flex-start}
+     .ohce-btn-xs{padding:1px 8px;font-size:12px;line-height:18px;border-radius:var(--dsw-radius-sm,6px)}
      .ohce-hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
      .ohce-state{padding:24px 0;text-align:center;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
      .ohce-state-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}
@@ -3967,10 +4140,18 @@ window.__ModuleLoader__.load({
 
     // ── 草稿 ─────────────────────────────────────────────────────
     //
-    // 草稿形状：{ prices: { [key]: { input, cacheRead, cacheWrite, output } }, defaultKey }
-    // 价格字段在草稿里是字符串（输入框原样），保存时转数字；全空的条目不保存。
+    // 草稿形状：
+    //   periods: [{ id, provider, name, ranges: [{ from, to }] }]        （字符串原样，保存时校验）
+    //   prices:  { [key]: { [slot]: { input, cacheRead, cacheWrite, output } } }   slot = 'base' | periodId
+    //   defaultKey
+    // 价格字段在草稿里是字符串（输入框原样），保存时转数字；全空的槽位 / 条目不保存。
 
-    const PRICE_FIELDS = ['input', 'cacheRead', 'cacheWrite', 'output'];
+    const PRICE_FIELDS = CE_PRICE_KEYS;
+
+    /** 空的一组价格字符串。 */
+    function ceEmptyGroup() {
+      return { input: '', cacheRead: '', cacheWrite: '', output: '' };
+    }
 
     /** 服务器数据 → 草稿：数字转字符串，丢掉非法条目。 */
     function ceToDraft(data) {
@@ -3979,38 +4160,90 @@ window.__ModuleLoader__.load({
       for (const key of Object.keys(normalized.prices)) {
         const entry = normalized.prices[key];
         const draft = {};
-        for (const field of PRICE_FIELDS) {
-          draft[field] = typeof entry[field] === 'number' ? String(entry[field]) : '';
+        for (const slot of Object.keys(entry)) {
+          const group = entry[slot];
+          const g = ceEmptyGroup();
+          for (const field of PRICE_FIELDS) {
+            g[field] = typeof group[field] === 'number' ? String(group[field]) : '';
+          }
+          draft[slot] = g;
         }
         prices[key] = draft;
       }
-      return { prices: prices, defaultKey: normalized.defaultKey };
+      return {
+        periods: normalized.periods.map(function (p) {
+          return { id: p.id, provider: p.provider, name: p.name, ranges: p.ranges.map(function (r) { return { from: r.from, to: r.to }; }) };
+        }),
+        prices: prices,
+        defaultKey: normalized.defaultKey,
+      };
+    }
+
+    /** 一组草稿价格 → 数字；失败返回 { error }。空值跳过。 */
+    function ceGroupFromDraft(group, t, name) {
+      const out = {};
+      for (const field of PRICE_FIELDS) {
+        const raw = typeof (group && group[field]) === 'string' ? group[field].trim() : '';
+        if (raw === '') continue;
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value < 0) return { error: t('invalidPrice', { name: name }) };
+        out[field] = value;
+      }
+      return { data: out };
     }
 
     /** 草稿 → 服务器数据；失败返回 { error }，成功返回 { data }。 */
     function ceFromDraft(draft, t) {
       const source = draft && typeof draft === 'object' ? draft : {};
       const rawPrices = source.prices && typeof source.prices === 'object' && !Array.isArray(source.prices) ? source.prices : {};
-      const str = function (v) { return typeof v === 'string' ? v : ''; };
+      // periods：id / provider 必须合法，ranges 非空且 HH:MM；跨午夜允许。
+      const rawPeriods = Array.isArray(source.periods) ? source.periods : [];
+      const periods = [];
+      const periodIds = new Set();
+      for (let i = 0; i < rawPeriods.length; i++) {
+        const p = rawPeriods[i] && typeof rawPeriods[i] === 'object' ? rawPeriods[i] : {};
+        const id = typeof p.id === 'string' ? p.id : '';
+        const provider = typeof p.provider === 'string' ? p.provider.trim() : '';
+        const name = typeof p.name === 'string' ? p.name.trim() : '';
+        if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) return { error: t('invalidPeriodId') };
+        if (periodIds.has(id)) return { error: t('duplicatePeriod', { name: name || id }) };
+        if (!provider || /\s/.test(provider) || provider.indexOf('/') >= 0) return { error: t('invalidPeriodProvider', { name: name || id }) };
+        if (!name) return { error: t('invalidPeriodName') };
+        const rawRanges = Array.isArray(p.ranges) ? p.ranges : [];
+        const ranges = [];
+        for (const r of rawRanges) {
+          const from = typeof (r && r.from) === 'string' ? r.from.trim() : '';
+          const to = typeof (r && r.to) === 'string' ? r.to.trim() : '';
+          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(from) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(to)) {
+            return { error: t('invalidRange', { name: name || id }) };
+          }
+          if (from === to) return { error: t('emptyRange', { name: name || id }) };
+          ranges.push({ from: from, to: to });
+        }
+        if (ranges.length === 0) return { error: t('noRanges', { name: name || id }) };
+        periodIds.add(id);
+        periods.push({ id: id, provider: provider, name: name, ranges: ranges });
+      }
       const prices = {};
       for (const key of Object.keys(rawPrices)) {
         const entry = rawPrices[key] && typeof rawPrices[key] === 'object' ? rawPrices[key] : {};
         const out = {};
         let filled = false;
-        for (const field of PRICE_FIELDS) {
-          const raw = str(entry[field]).trim();
-          if (raw === '') continue;
-          const value = Number(raw);
-          if (!Number.isFinite(value) || value < 0) return { error: t('invalidPrice', { name: key }) };
-          out[field] = value;
-          filled = true;
+        for (const slot of Object.keys(entry)) {
+          if (slot !== 'base' && !periodIds.has(slot)) continue; // 指向已删时段的槽静默丢弃
+          const r = ceGroupFromDraft(entry[slot], t, slot === 'base' ? key : key + ' @ ' + slot);
+          if (r.error) return r;
+          if (Object.keys(r.data).length > 0) {
+            out[slot] = r.data;
+            filled = true;
+          }
         }
         if (filled) prices[key] = out;
       }
       const defaultKey = typeof source.defaultKey === 'string' && Object.prototype.hasOwnProperty.call(prices, source.defaultKey)
         ? source.defaultKey
         : null;
-      return { data: { prices: prices, ...(defaultKey ? { defaultKey } : {}) } };
+      return { data: { periods: periods, prices: prices, ...(defaultKey ? { defaultKey } : {}) } };
     }
 
     function ceDescribeSnapshot(snapshot, t) {
@@ -4026,12 +4259,23 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 单条草稿价格 → 服务端形态；非法数字返回 null（行级 dirty / radio 可用性都用它，
-     * 绝不在渲染期拿 ceFromDraft 的 error 结果去取 .data）。
+     * 单条草稿价格条目（{ [slot]: group }）的「有效价」：任一槽任一字段非空即算填了。
+     * 返回 { filled: boolean, invalid: boolean }；绝不在渲染期拿 ceFromDraft 的 error 结果去取 .data。
      */
-    function ceEntryOf(draftEntry, t) {
-      const result = ceFromDraft({ prices: draftEntry ? { k: draftEntry } : {}, defaultKey: null }, t);
-      return result.data ? (result.data.prices.k || null) : null;
+    function ceEntryState(draftEntry) {
+      let filled = false;
+      let invalid = false;
+      for (const slot of Object.keys(draftEntry || {})) {
+        const group = draftEntry[slot] || {};
+        for (const field of PRICE_FIELDS) {
+          const raw = typeof group[field] === 'string' ? group[field].trim() : '';
+          if (raw === '') continue;
+          filled = true;
+          const v = Number(raw);
+          if (!Number.isFinite(v) || v < 0) invalid = true;
+        }
+      }
+      return { filled: filled, invalid: invalid };
     }
 
     /**
@@ -4089,21 +4333,62 @@ window.__ModuleLoader__.load({
         return function () { el.removeEventListener('wheel', onWheel); };
       }, []);
       const id = 'ohce-' + autoId.replace(/[^a-zA-Z0-9_-]/g, '');
+      const hasFallback = typeof props.placeholder === 'string' && props.placeholder !== '' && props.placeholder !== '—';
       return h('div', { className: 'ohce-cell' },
-        h('label', { htmlFor: id, title: props.label }, props.text),
+        h('label', { htmlFor: id, title: props.label }, props.text, hasFallback ? h('span', { className: 'ohce-cell-fallback', title: props.hint || '' }, '↩') : null),
         h('input', {
           ref: ref,
           id: id,
           className: 'ohce-input',
+          'data-fallback': hasFallback ? 'true' : undefined,
           type: 'number',
           min: 0,
           step: 'any',
           inputMode: 'decimal',
-          placeholder: '—',
+          placeholder: props.placeholder || '—',
           'aria-label': props.label,
           value: props.value,
           onChange: function (e) { props.onChange(e.target.value); },
         }));
+    }
+
+    /**
+     * 一个模型的行：上行模型名 + ★，下面是「基础 | 时段…」页签 + 当前页签的四个单价框。
+     * 页签是本行自己的 state（不同行可以停在不同页签）。时段页签里未填的框以 base 值作 placeholder，
+     * 表示「留空即沿用基础价」。
+     */
+    function ModelRow(props) {
+      const [tab, setTab] = useState('base');
+      const tabs = props.tabs;
+      const current = tabs.some(function (x) { return x.id === tab; }) ? tab : 'base';
+      return h('div', { className: 'ohce-row', 'data-dirty': props.dirty ? 'true' : undefined },
+        h('div', { className: 'ohce-model', title: props.row.key },
+          h('span', { className: 'ohce-model-name' }, props.row.name),
+          props.row.name !== props.row.model ? h('span', { className: 'ohce-model-key' }, props.row.model) : null),
+        h('input', {
+          className: 'ohce-radio',
+          type: 'radio',
+          name: 'ohce-default-model',
+          title: props.t('defaultHint'),
+          checked: props.defaultChecked,
+          disabled: props.defaultDisabled,
+          onChange: props.onDefault,
+        }),
+        tabs.length > 1
+          ? h('div', { className: 'ohce-tabs', role: 'tablist' },
+              tabs.map(function (x) {
+                return h('button', {
+                  key: x.id,
+                  type: 'button',
+                  role: 'tab',
+                  className: 'ohce-tab',
+                  'aria-selected': current === x.id ? 'true' : 'false',
+                  'data-active': current === x.id ? 'true' : undefined,
+                  onClick: function () { setTab(x.id); },
+                }, x.title);
+              }))
+          : null,
+        h('div', { className: 'ohce-prices' }, props.cells(current)));
     }
 
     function CostEstimateSection(props) {
@@ -4160,15 +4445,69 @@ window.__ModuleLoader__.load({
       const dirty = status === 'ready' && payload !== null && (payload.error !== undefined
         || stableStringify(normalizeData(payload.data)) !== stableStringify(server ? normalizeData(server.data) : null));
 
-      const setPrice = function (key, field, value) {
+      const setPrice = function (key, slot, field, value) {
         if (!draft) return;
         const prices = { ...draft.prices };
-        prices[key] = { ...(prices[key] || {}), [field]: value };
-        applyDraft({ prices: prices, defaultKey: draft.defaultKey });
+        const entry = { ...(prices[key] || {}) };
+        entry[slot] = { ...(entry[slot] || {}), [field]: value };
+        prices[key] = entry;
+        applyDraft({ periods: draft.periods, prices: prices, defaultKey: draft.defaultKey });
       };
       const setDefault = function (key) {
         if (!draft) return;
-        applyDraft({ prices: draft.prices, defaultKey: key });
+        applyDraft({ periods: draft.periods, prices: draft.prices, defaultKey: key });
+      };
+
+      // ── 时段编辑 ──
+      const updatePeriods = function (next) {
+        if (!draft) return;
+        const ids = new Set(next.map(function (p) { return p.id; }));
+        // 被删掉的时段：同步删掉各模型里引用它的价格槽（Host 会拒绝悬空引用）
+        const prices = {};
+        for (const key of Object.keys(draft.prices)) {
+          const entry = draft.prices[key];
+          const kept = {};
+          for (const slot of Object.keys(entry)) if (slot === 'base' || ids.has(slot)) kept[slot] = entry[slot];
+          if (Object.keys(kept).length > 0) prices[key] = kept;
+        }
+        applyDraft({ periods: next, prices: prices, defaultKey: draft.defaultKey });
+      };
+      let periodSeq = 0;
+      const addPeriod = function (provider) {
+        if (!draft) return;
+        periodSeq += 1;
+        const id = 'p' + Date.now().toString(36) + '-' + periodSeq;
+        updatePeriods([...draft.periods, { id: id, provider: provider, name: '', ranges: [{ from: '00:00', to: '00:00' }] }]);
+      };
+      const setPeriod = function (id, patch) {
+        if (!draft) return;
+        updatePeriods(draft.periods.map(function (p) { return p.id === id ? { ...p, ...patch } : p; }));
+      };
+      const removePeriod = function (id) {
+        if (!draft) return;
+        updatePeriods(draft.periods.filter(function (p) { return p.id !== id; }));
+      };
+      const setRange = function (id, index, patch) {
+        if (!draft) return;
+        updatePeriods(draft.periods.map(function (p) {
+          if (p.id !== id) return p;
+          return { ...p, ranges: p.ranges.map(function (r, i) { return i === index ? { ...r, ...patch } : r; }) };
+        }));
+      };
+      const addRange = function (id) {
+        if (!draft) return;
+        updatePeriods(draft.periods.map(function (p) {
+          if (p.id !== id) return p;
+          return { ...p, ranges: [...p.ranges, { from: '00:00', to: '00:00' }] };
+        }));
+      };
+      const removeRange = function (id, index) {
+        if (!draft) return;
+        updatePeriods(draft.periods.map(function (p) {
+          if (p.id !== id) return p;
+          const ranges = p.ranges.filter(function (_r, i) { return i !== index; });
+          return { ...p, ranges: ranges.length > 0 ? ranges : [{ from: '00:00', to: '00:00' }] };
+        }));
       };
 
       const save = useCallback(async function (force) {
@@ -4258,7 +4597,8 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'ohce-btn', onClick: reload }, t('reload'))));
       } else {
         const rows = ceMergeRows(server ? server.models : [], draft ? draft.prices : {});
-        const saved = normalizeData(server ? server.data : null).prices;
+        const savedData = normalizeData(server ? server.data : null);
+        const saved = savedData.prices;
         const catalogRows = rows.filter(function (r) { return r.group === 'catalog'; });
         const otherRows = rows.filter(function (r) { return r.group === 'other'; });
 
@@ -4273,35 +4613,100 @@ window.__ModuleLoader__.load({
           groups[groupIndex.get(row.provider)].rows.push(row);
         }
 
+        const periodsOf = function (provider) {
+          return draft.periods.filter(function (p) { return p.provider === provider; });
+        };
+        const labelOf = function (field) {
+          return t(field === 'input' ? 'priceInput' : field === 'cacheRead' ? 'priceCacheRead' : field === 'cacheWrite' ? 'priceCacheWrite' : 'priceOutput');
+        };
+        const rangeText = function (r) { return r.from + '–' + r.to; };
+        const crossMidnight = function (r) { return r.to <= r.from; };
+
+        /** 时段编辑区（挂在每个 provider 组头下）。 */
+        const renderPeriods = function (provider) {
+          const list = periodsOf(provider);
+          return h('div', { className: 'ohce-periods', key: '__periods__' + provider },
+            list.map(function (p, pi) {
+              const pid = '__p_' + p.id;
+              const overlaps = list.some(function (x, xi) { return xi < pi && rangesOverlap(p.ranges, x.ranges); });
+              return h('div', { className: 'ohce-period', key: p.id, 'data-invalid': overlaps ? 'true' : undefined },
+                h('div', { className: 'ohce-period-head' },
+                  h('input', {
+                    className: 'ohce-input ohce-period-name', type: 'text', maxLength: 24, placeholder: t('periodNamePlaceholder'), 'aria-label': t('periodName'),
+                    value: p.name,
+                    onChange: function (e) { setPeriod(p.id, { name: e.target.value }); },
+                  }),
+                  h('button', { type: 'button', className: 'ohce-btn ohce-btn-xs ohce-period-del', title: t('removePeriod'), onClick: function () { removePeriod(p.id); } }, '×')),
+                p.ranges.map(function (r, ri) {
+                  return h('div', { className: 'ohce-range', key: ri },
+                    h('input', { className: 'ohce-input ohce-time', type: 'time', step: 60, 'aria-label': t('rangeFrom'), value: r.from,
+                      onChange: function (e) { setRange(p.id, ri, { from: e.target.value || '00:00' }); } }),
+                    h('span', { className: 'ohce-range-sep' }, '–'),
+                    h('input', { className: 'ohce-input ohce-time', type: 'time', step: 60, 'aria-label': t('rangeTo'), value: r.to,
+                      onChange: function (e) { setRange(p.id, ri, { to: e.target.value || '00:00' }); } }),
+                    crossMidnight(r) ? h('span', { className: 'ohce-range-tag', title: t('crossMidnightHint') }, t('crossMidnight')) : null,
+                    p.ranges.length > 1
+                      ? h('button', { type: 'button', className: 'ohce-btn ohce-btn-xs', title: t('removeRange'), onClick: function () { removeRange(p.id, ri); } }, '×')
+                      : null);
+                }),
+                overlaps ? h('div', { className: 'ohce-period-warn' }, t('periodOverlap')) : null);
+            }),
+            h('button', { type: 'button', className: 'ohce-btn ohce-btn-xs ohce-period-add', onClick: function () { addPeriod(provider); } },
+              '+ ', t('addPeriod')));
+        };
+
+        /** 时段是否与另一时段的任一区间重叠（同一 provider 内时段不能重叠）。 */
+        function rangesOverlap(a, b) {
+          for (const x of a) for (const y of b) if (rangeOverlap(x, y)) return true;
+          return false;
+        }
+        function rangeOverlap(x, y) {
+          const xs = toMinutes(x.from), xe = toMinutes(x.to), ys = toMinutes(y.from), ye = toMinutes(y.to);
+          const xParts = xs < xe ? [[xs, xe]] : [[xs, 1440], [0, xe]];
+          const yParts = ys < ye ? [[ys, ye]] : [[ys, 1440], [0, ye]];
+          for (const [a1, a2] of xParts) for (const [b1, b2] of yParts) if (a1 < b2 && b1 < a2) return true;
+          return false;
+        }
+        function toMinutes(s) { const m = /^(\d{2}):(\d{2})$/.exec(s); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; }
+
         const renderRow = function (row) {
           const entry = (draft.prices[row.key]) || {};
-          const savedEntry = saved[row.key];
-          const liveEntry = ceEntryOf(entry, t);
-          const hasText = PRICE_FIELDS.some(function (f) { return typeof entry[f] === 'string' && entry[f].trim() !== ''; });
-          const isDirtyRow = (hasText && !liveEntry) || JSON.stringify(liveEntry) !== JSON.stringify(savedEntry || null);
-          const cells = PRICE_FIELDS.map(function (field) {
-            return h(PriceCell, {
-              key: field,
-              text: t(field === 'input' ? 'priceInput' : field === 'cacheRead' ? 'priceCacheRead' : field === 'cacheWrite' ? 'priceCacheWrite' : 'priceOutput'),
-              label: row.name + ' · ' + t(field === 'input' ? 'priceInput' : field === 'cacheRead' ? 'priceCacheRead' : field === 'cacheWrite' ? 'priceCacheWrite' : 'priceOutput'),
-              value: entry[field] || '',
-              onChange: function (v) { setPrice(row.key, field, v); },
-            });
+          const savedEntry = saved[row.key] || null;
+          const state = ceEntryState(entry);
+          const liveSlots = Object.keys(entry).filter(function (slot) {
+            return ceGroupFromDraft(entry[slot], t, slot).data && Object.keys(ceGroupFromDraft(entry[slot], t, slot).data).length > 0;
           });
-          return h('div', { className: 'ohce-row', key: row.key, 'data-dirty': isDirtyRow ? 'true' : undefined },
-            h('div', { className: 'ohce-model', title: row.key },
-              h('span', { className: 'ohce-model-name' }, row.name),
-              row.name !== row.model ? h('span', { className: 'ohce-model-key' }, row.model) : null),
-            h('input', {
-              className: 'ohce-radio',
-              type: 'radio',
-              name: 'ohce-default-model',
-              title: t('defaultHint'),
-              checked: draft.defaultKey === row.key,
-              disabled: !liveEntry,
-              onChange: function () { setDefault(row.key); },
-            }),
-            h('div', { className: 'ohce-prices' }, cells));
+          const liveEntry = {};
+          for (const slot of liveSlots) liveEntry[slot] = ceGroupFromDraft(entry[slot], t, slot).data;
+          const isDirtyRow = (state.filled && state.invalid) || stableStringify(liveEntry) !== stableStringify(savedEntry || {});
+          const providerPeriods = periodsOf(row.provider);
+          // 槽位页签：基础 + 该 provider 的每个时段
+          const tabs = [{ id: 'base', title: t('basePrice') }].concat(providerPeriods.map(function (p) {
+            return { id: p.id, title: p.name || p.id };
+          }));
+          const cells = function (slot) {
+            const group = entry[slot] || {};
+            const fallback = slot === 'base' ? {} : (entry.base || {});
+            return PRICE_FIELDS.map(function (field) {
+              const baseVal = typeof fallback[field] === 'string' && fallback[field].trim() !== '' ? fallback[field] : '';
+              return h(PriceCell, {
+                key: field,
+                text: labelOf(field),
+                label: row.name + ' · ' + (slot === 'base' ? t('basePrice') : (tabs.find(function (x) { return x.id === slot; }) || { title: slot }).title) + ' · ' + labelOf(field),
+                value: group[field] || '',
+                placeholder: baseVal !== '' ? String(baseVal) : '—',
+                hint: baseVal !== '' ? t('fallsBackToBase', { value: baseVal }) : null,
+                onChange: function (v) { setPrice(row.key, slot, field, v); },
+              });
+            });
+          };
+          return h(ModelRow, {
+            key: row.key, row: row, tabs: tabs, dirty: isDirtyRow, t: t,
+            defaultChecked: draft.defaultKey === row.key,
+            defaultDisabled: !state.filled || state.invalid,
+            onDefault: function () { setDefault(row.key); },
+            cells: cells,
+          });
         };
 
         body = h(React.Fragment, null,
@@ -4311,6 +4716,7 @@ window.__ModuleLoader__.load({
               : groups.map(function (g) {
                   return h('div', { className: 'ohce-group', key: g.provider },
                     h('div', { className: 'ohce-group-title' }, g.title, h('small', null, g.provider)),
+                    renderPeriods(g.provider),
                     g.rows.map(renderRow));
                 }),
             otherRows.length > 0
@@ -4322,6 +4728,7 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'ohce-state' }, t('noPrices'))
               : null),
           h('p', { className: 'ohce-hint' }, t('estimateHint')),
+          h('p', { className: 'ohce-hint' }, t('periodHint')),
           conflict
             ? h('div', { className: 'ohce-conflict', role: 'alert' },
                 h('div', null, t('conflict')),
@@ -4349,7 +4756,6 @@ window.__ModuleLoader__.load({
               }, saving ? t('saving') : t('save')))),
         );
       }
-
       return h('div', { className: 'ohce-section', onKeyDown: onKeyDown },
         h('h2', { className: 'ohce-title' }, t('title')),
         h('p', { className: 'ohce-intro' }, t('intro')),

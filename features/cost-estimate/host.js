@@ -1,53 +1,58 @@
 /**
- * Cost Estimate —— Host 功能点：模型单价的持久化（设置 → 金额预估）。
+ * Cost Estimate —— Host 功能点：模型单价（含峰谷分时）的持久化。
  *
- * 本功能点让用户在设置页里**直接给每个可用模型**填单价（每 100 万 token 的金额），
- * Client 侧据此在「本轮用量」与「Token 用量」弹窗里追加预估金额行
- * （缓存 / 输入 / 输出 / 总量）。单价保存在插件自己的数据文件
- * `$DSH_HOME/dsh-overhaul/model-pricing.json`（未设置 `$DSH_HOME` 时为
- * `~/.dsh/dsh-overhaul/model-pricing.json`），Host 负责存取并提供模型目录：
+ * 用户在设置页里给每个可用模型填单价（每 100 万 token 的金额），Client 侧据此在
+ * 「本轮用量」与「Token 用量」弹窗里追加预估金额。支持**按提供方划分的峰谷时段**：
+ * 同一 provider 下所有模型共用一套时段表（如高峰 07:00–23:00 / 谷时 23:00–07:00），
+ * 每个模型可在每个时段填差异化单价，时段内未填的字段回落到基础价（base）。
  *
- *   GET  /api/cost-estimate/pricing   → { ok, path, display, exists, revision, bytes, data, models }
- *   HEAD /api/cost-estimate/pricing   → 200 空体（Client 探测只看状态码）
- *   PUT  /api/cost-estimate/pricing   ← { data: { prices, defaultKey? }, expectedRevision? } → 最新快照
+ * 数据按 DSH 规范存在 storageDomain（`/data/dsh/storages/dsh_overhaul_pricing.json`）：
  *
- * `models` 是当前 DSH 已注册 provider 的全部可选用量模型，由 `llm` 服务枚举
- * （`listProviders()` × `listModels()`），每项 `{ key: "<provider>/<model>", provider,
- * model, name }`；`key` 与弹窗里「提供方 / 模型」的显示格式一致，也是 `prices` 的键。
- * 没有 `llm` 服务（headless profile）时 `models` 为空数组，页面仍可手填。
- * `defaultKey` 指向 prices 里的一个键：整个会话的「Token 用量」窗口不显示模型，
- * 用它估算；必须是已填价的键，否则忽略。
+ *   domain  name = 'dsh_overhaul_pricing', version = 1, layout = single
+ *   global  { defaultKey?: string }              会话窗口默认模型（必须是已填价的键）
+ *   table   prices  key = "<provider>/<model>"  value = { base?: Prices, [periodId]?: Prices }
+ *   table   periods key = periodId              value = { provider, name, ranges: [{ from, to }] }
  *
- * 写入是原子的（同目录临时文件 + rename），并以 `expectedRevision` 做并发保护：
- * 文件自加载后被外部改动时返回 409，由界面提示用户重新加载，绝不静默覆盖。
+ *   Prices = { input?, cacheRead?, cacheWrite?, output? }  非负有限数
+ *
+ *   GET  /api/cost-estimate/pricing   → { ok, revision, data, models }
+ *   HEAD /api/cost-estimate/pricing   → 200 空体
+ *   PUT  /api/cost-estimate/pricing   ← { data, expectedRevision? } → 最新快照
+ *
+ *   data = { prices: { [key]: { base?, [periodId]? } }, periods: [{ id, provider, name, ranges }], defaultKey? }
+ *
+ * `models` 由 `llm` 服务枚举（`listProviders()` × `listModels()`），每项
+ * `{ key, provider, providerName, model, name }`。无 `llm` 服务时为空数组。
+ *
+ * 并发保护：`revision` 是「内存快照序号 + 最近一次写入摘要」，PUT 带 `expectedRevision`
+ * 与当前不等时返回 409，由界面提示重新加载，绝不静默覆盖。
+ *
+ * 首次打开若 domain 为空而旧版文件 `$DSH_HOME/dsh-overhaul/model-pricing.json` 存在，
+ * 自动迁移进来并把旧文件改名 `.migrated` 留底。
  *
  * 不注册任何面向模型的工具。
  */
 
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile, rename, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { randomBytes } from 'node:crypto';
 
 const API_PATH = '/api/cost-estimate/pricing';
-const DATA_DIR = 'dsh-overhaul';
-const FILE_NAME = 'model-pricing.json';
-
-/** 请求体上限：几百个模型 × 4 个单价远小于此。 */
+const DOMAIN_NAME = 'dsh_overhaul_pricing';
+const DOMAIN_VERSION = 1;
+/** 旧版数据文件位置（相对 DSH home），仅用于一次性迁移。 */
+const LEGACY_DIR = 'dsh-overhaul';
+const LEGACY_FILE = 'model-pricing.json';
+/** 请求体上限。 */
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
-/** 价格条目上限：防呆。 */
 const MAX_PRICES = 2000;
+const MAX_PERIODS = 24;
+const MAX_RANGES = 12;
 
-/** 四个单价字段。 */
 const PRICE_KEYS = ['input', 'cacheRead', 'cacheWrite', 'output'];
-
-/** 价格条目键：`<provider>/<model>`，与弹窗「提供方 / 模型」显示格式一致。 */
 const KEY_RE = /^[^/\s]+\/\S+$/;
-
-/** 文件缺失时的默认数据。 */
-function defaultData() {
-  return { prices: {} };
-}
+const PERIOD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** 配置模式（Standard Schema；Cordis 通过 Config['~standard'].validate 解析）。 */
 export const Config = {
@@ -66,128 +71,221 @@ export const Config = {
   },
 };
 
-// ── 路径解析 ─────────────────────────────────────────────────────
+/** zod 兼容的最小校验器：storageDomain 运行时只用 parse / safeParse。 */
+function schema(validate, label) {
+  const run = (raw) => {
+    const error = validate(raw);
+    if (error) {
+      const err = new Error(`${label}: ${error}`);
+      err.issues = [{ path: [], message: error }];
+      return { success: false, error: err };
+    }
+    return { success: true, data: raw };
+  };
+  return {
+    parse(raw) {
+      const r = run(raw);
+      if (!r.success) throw r.error;
+      return raw;
+    },
+    safeParse: run,
+  };
+}
+
+// ── 数据规整 ─────────────────────────────────────────────────────
+
+/** 单组价格：{ input?, cacheRead?, cacheWrite?, output? }；全空返回 {}。非法 → { error }。 */
+function cleanPrices(raw, where) {
+  if (raw === undefined || raw === null) return { data: {} };
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { error: `${where} must be an object` };
+  for (const field of Object.keys(raw)) {
+    if (!PRICE_KEYS.includes(field)) return { error: `unknown price field in ${where}: ${field}` };
+  }
+  const out = {};
+  for (const field of PRICE_KEYS) {
+    const v = raw[field];
+    if (v === undefined || v === null || v === '') continue;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1e12) {
+      return { error: `${where}.${field} must be a non-negative number` };
+    }
+    out[field] = v;
+  }
+  return { data: out };
+}
+
+/** 一个模型的价格条目：{ base?, [periodId]? }，至少一组非空；时段槽必须指向 periods 里存在的 id。 */
+function cleanEntry(raw, key, periodIds) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: `prices[${key}] must be an object` };
+  for (const slot of Object.keys(raw)) {
+    if (slot !== 'base' && !periodIds.has(slot)) {
+      return { error: `prices[${key}] references unknown period ${JSON.stringify(slot)}` };
+    }
+  }
+  const out = {};
+  let filled = false;
+  for (const slot of Object.keys(raw)) {
+    const r = cleanPrices(raw[slot], `prices[${key}].${slot}`);
+    if (r.error) return r;
+    if (Object.keys(r.data).length > 0) {
+      out[slot] = r.data;
+      filled = true;
+    }
+  }
+  if (!filled) return { data: null };
+  return { data: out };
+}
+
+/** 时段：{ id, provider, name, ranges:[{from,to}] }；to 可早于 from（跨午夜）。 */
+function cleanPeriod(raw, where) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: `${where} must be an object` };
+  for (const field of Object.keys(raw)) {
+    if (!['id', 'provider', 'name', 'ranges'].includes(field)) return { error: `unknown period field in ${where}: ${field}` };
+  }
+  const id = raw.id;
+  if (typeof id !== 'string' || !PERIOD_ID_RE.test(id)) return { error: `${where}.id must match ${PERIOD_ID_RE}` };
+  const provider = raw.provider;
+  if (typeof provider !== 'string' || !provider || /\s/.test(provider) || provider.includes('/')) {
+    return { error: `${where}.provider must be a non-empty provider id` };
+  }
+  const name = raw.name === undefined || raw.name === null ? id : raw.name;
+  if (typeof name !== 'string' || !name.trim()) return { error: `${where}.name must be a non-empty string` };
+  const ranges = raw.ranges;
+  if (!Array.isArray(ranges) || ranges.length === 0) return { error: `${where}.ranges must be a non-empty array` };
+  if (ranges.length > MAX_RANGES) return { error: `${where}.ranges has more than ${MAX_RANGES} entries` };
+  const outRanges = [];
+  for (let i = 0; i < ranges.length; i++) {
+    const r = ranges[i];
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: `${where}.ranges[${i}] must be an object` };
+    for (const f of Object.keys(r)) {
+      if (f !== 'from' && f !== 'to') return { error: `unknown range field in ${where}.ranges[${i}]: ${f}` };
+    }
+    if (typeof r.from !== 'string' || !HHMM_RE.test(r.from)) return { error: `${where}.ranges[${i}].from must be HH:MM` };
+    if (typeof r.to !== 'string' || !HHMM_RE.test(r.to)) return { error: `${where}.ranges[${i}].to must be HH:MM` };
+    if (r.from === r.to) return { error: `${where}.ranges[${i}] must not be empty (from === to)` };
+    outRanges.push({ from: r.from, to: r.to });
+  }
+  return { data: { id, provider, name: name.trim(), ranges: outRanges } };
+}
 
 /**
- * 解析 DSH home。与 `@deepseek-ai/dsh-home-paths` 的 resolveDshHome 同序：
- * 显式配置 > `$DSH_HOME`（空白视为未设置）> `~/.dsh`。
- * 本包不声明对 DSH 包的依赖（链接安装下从插件目录解析不到），因此就地实现。
- * 返回用户可见的符号化 display，不在界面泄露绝对机器路径。
- */
-export function resolveDshHome(env = process.env) {
-  const raw = env && typeof env.DSH_HOME === 'string' ? env.DSH_HOME : '';
-  const configured = raw.trim();
-  if (configured) return { dir: configured, display: '$DSH_HOME' };
-  return { dir: join(homedir(), '.dsh'), display: '~/.dsh' };
-}
-
-/** 文件版本标识：mtime 毫秒 + 字节数。足够判定“加载后是否被改过”，无需哈希整文件。 */
-function revisionOf(st) {
-  return `${Math.trunc(st.mtimeMs)}-${st.size}`;
-}
-
-/** 规整金额：接受 null（未填写）或有限非负数；非法返回 undefined 表示校验失败。 */
-function cleanPrice(value) {
-  if (value === null || value === undefined || value === '') return null;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1e12) return undefined;
-  return value;
-}
-
-/**
- * 校验并规整 { prices }。返回 { data } 或 { error }。
- * 未知字段一律拒绝；空条目（四个单价全空）直接丢弃，文件里只留填过的。
+ * 校验并规整 data = { prices, periods, defaultKey? }。返回 { data } 或 { error }。
  */
 export function normalizePricing(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'data must be an object' };
   for (const key of Object.keys(raw)) {
-    if (key !== 'prices' && key !== 'defaultKey') return { error: `unknown data key: ${key}` };
+    if (!['prices', 'periods', 'defaultKey'].includes(key)) return { error: `unknown data key: ${key}` };
   }
-  if (raw.defaultKey !== undefined && raw.defaultKey !== null && typeof raw.defaultKey !== 'string') {
-    return { error: 'defaultKey must be a string' };
+  // periods
+  const periods = [];
+  if (raw.periods !== undefined && raw.periods !== null) {
+    if (!Array.isArray(raw.periods)) return { error: 'periods must be an array' };
+    if (raw.periods.length > MAX_PERIODS) return { error: `too many periods (max ${MAX_PERIODS})` };
+    const ids = new Set();
+    for (let i = 0; i < raw.periods.length; i++) {
+      const r = cleanPeriod(raw.periods[i], `periods[${i}]`);
+      if (r.error) return r;
+      if (ids.has(r.data.id)) return { error: `duplicate period id: ${r.data.id}` };
+      ids.add(r.data.id);
+      periods.push(r.data);
+    }
   }
-  if (raw.prices !== undefined && (raw.prices === null || typeof raw.prices !== 'object' || Array.isArray(raw.prices))) {
-    return { error: 'prices must be an object' };
-  }
-  const source = raw.prices ?? {};
-  const keys = Object.keys(source);
-  if (keys.length > MAX_PRICES) return { error: `too many price entries (max ${MAX_PRICES})` };
-
+  // prices
   const prices = {};
-  for (const key of keys) {
-    if (!KEY_RE.test(key)) return { error: `bad price key: ${JSON.stringify(key)} (expected "<provider>/<model>")` };
-    const item = source[key];
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return { error: `prices[${key}] must be an object` };
-    for (const field of Object.keys(item)) {
-      if (!PRICE_KEYS.includes(field)) return { error: `unknown price field in ${key}: ${field}` };
+  if (raw.prices !== undefined && raw.prices !== null) {
+    if (typeof raw.prices !== 'object' || Array.isArray(raw.prices)) return { error: 'prices must be an object' };
+    const keys = Object.keys(raw.prices);
+    if (keys.length > MAX_PRICES) return { error: `too many price entries (max ${MAX_PRICES})` };
+    for (const key of keys) {
+      if (!KEY_RE.test(key)) return { error: `bad price key: ${JSON.stringify(key)} (expected "<provider>/<model>")` };
+      const r = cleanEntry(raw.prices[key], key, new Set(periods.map((p) => p.id)));
+      if (r.error) return r;
+      if (r.data) prices[key] = r.data;
     }
-    const entry = {};
-    let filled = false;
-    for (const field of PRICE_KEYS) {
-      const price = cleanPrice(item[field]);
-      if (price === undefined) return { error: `prices[${key}].${field} must be a non-negative number or null` };
-      if (price !== null) {
-        entry[field] = price;
-        filled = true;
-      }
-    }
-    if (filled) prices[key] = entry;
   }
-  // defaultKey 只在指向一个已填价的键时保留。
+  // defaultKey 必须指向已填价的键
   const defaultKey = typeof raw.defaultKey === 'string' && Object.prototype.hasOwnProperty.call(prices, raw.defaultKey)
     ? raw.defaultKey
-    : null;
-  return { data: { prices, ...(defaultKey ? { defaultKey } : {}) } };
+    : undefined;
+  return { data: { periods, prices, ...(defaultKey ? { defaultKey } : {}) } };
 }
 
-/** 读取当前快照；文件不存在时 exists=false、data=默认值、revision='missing'。 */
-async function readSnapshot() {
-  const home = resolveDshHome();
-  const file = join(home.dir, DATA_DIR, FILE_NAME);
-  const base = {
-    path: `${home.display}/${DATA_DIR}/${FILE_NAME}`,
-    display: `${home.display}/${DATA_DIR}/${FILE_NAME}`,
+// ── domain spec（storageDomain） ────────────────────────────────
+
+const pricesSchema = schema((raw) => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'price entry must be an object';
+  for (const slot of Object.keys(raw)) {
+    if (slot !== 'base' && !PERIOD_ID_RE.test(slot)) return `bad slot ${slot}`;
+    const r = cleanPrices(raw[slot], slot);
+    if (r.error) return r.error;
+  }
+  return null;
+}, 'prices record');
+
+const periodsSchema = schema((raw) => cleanPeriod(raw, 'period').error ?? null, 'periods record');
+const globalSchema = schema((raw) => {
+  if (raw === undefined) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'global must be an object';
+  for (const k of Object.keys(raw)) if (k !== 'defaultKey') return `unknown global key ${k}`;
+  if (raw.defaultKey !== undefined && typeof raw.defaultKey !== 'string') return 'defaultKey must be a string';
+  return null;
+}, 'global');
+
+/** 与 dsh-storage-domain 的 defineDomain 等价的形状校验，不依赖该包。 */
+const DOMAIN_SPEC = (() => {
+  const spec = {
+    name: DOMAIN_NAME,
+    version: DOMAIN_VERSION,
+    layout: 'single',
+    global: { schema: globalSchema, initial: {} },
+    tables: { prices: { valueSchema: pricesSchema }, periods: { valueSchema: periodsSchema } },
   };
-  let st;
-  let content;
-  try {
-    [content, st] = await Promise.all([readFile(file, 'utf8'), stat(file)]);
-  } catch (error) {
-    if (error && error.code === 'ENOENT') {
-      return { ...base, exists: false, revision: 'missing', bytes: 0, data: defaultData() };
-    }
-    throw error;
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(spec.name)) throw new Error(`domain name '${spec.name}' is invalid`);
+  if (!Number.isInteger(spec.version) || spec.version < 0) throw new Error('domain version must be a non-negative integer');
+  for (const t of Object.keys(spec.tables)) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(t)) throw new Error(`table name '${t}' is invalid`);
   }
-  let data = defaultData();
-  try {
-    const parsed = JSON.parse(content);
-    const normalized = normalizePricing(parsed);
-    if (normalized.data) data = normalized.data;
-  } catch {
-    // 文件损坏时不炸路由：回退默认值，等待下次保存覆盖。
-  }
-  return { ...base, exists: true, revision: revisionOf(st), bytes: Buffer.byteLength(content, 'utf8'), data };
+  if (spec.global.schema.safeParse(null).success) throw new Error('global schema must not accept null');
+  return spec;
+})();
+
+// ── 快照 / 修订 ─────────────────────────────────────────────────
+
+function emptyData() {
+  return { periods: [], prices: {} };
 }
 
-/** 原子写入：同目录临时文件 → rename 覆盖；失败时清理临时文件。 */
-async function writeAtomic(file, content) {
-  await mkdir(dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
-  try {
-    await writeFile(tmp, content, { encoding: 'utf8', mode: 0o600 });
-    await rename(tmp, file);
-  } catch (error) {
-    await rm(tmp, { force: true }).catch(() => {});
-    throw error;
+/** 从 domain 读出 data 形态。 */
+function readData(domain) {
+  const prices = {};
+  for (const [key, value] of domain.table('prices').entries()) prices[key] = value;
+  const periods = [];
+  for (const [, value] of domain.table('periods').entries()) periods.push(value);
+  periods.sort((a, b) => (a.provider < b.provider ? -1 : a.provider > b.provider ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const g = domain.global.get() || {};
+  const defaultKey = typeof g.defaultKey === 'string' && Object.prototype.hasOwnProperty.call(prices, g.defaultKey) ? g.defaultKey : undefined;
+  return { periods, prices, ...(defaultKey ? { defaultKey } : {}) };
+}
+
+function stableStringify(value) {
+  if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map((k) => JSON.stringify(k) + ':' + stableStringify(value[k])).join(',') + '}';
   }
+  return JSON.stringify(value);
+}
+
+function fnv1a(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
 }
 
 // ── 模型目录 ─────────────────────────────────────────────────────
 
-/**
- * 枚举 `llm` 服务里全部已注册 provider 的模型目录。
- * 单个 provider 列举失败只跳过它（不让一个坏适配器拖垮整页），顺序稳定：
- * provider 按注册序，模型按适配器给定序；`key` 与弹窗「提供方 / 模型」同格式。
- */
+/** 枚举 `llm` 服务里全部已注册 provider 的模型目录；单个 provider 失败只跳过它。 */
 export async function listCatalog(llm) {
   if (!llm || typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') return [];
   let providers;
@@ -216,13 +314,103 @@ export async function listCatalog(llm) {
       });
     }
   }
-  // 同一 key 去重（保留首次出现）。
   const seen = new Set();
-  return models.filter(function (m) {
-    if (seen.has(m.key)) return false;
-    seen.add(m.key);
-    return true;
-  });
+  return models.filter((m) => (seen.has(m.key) ? false : (seen.add(m.key), true)));
+}
+
+// ── 旧文件迁移 ───────────────────────────────────────────────────
+
+function resolveDshHome(env = process.env) {
+  const raw = env && typeof env.DSH_HOME === 'string' ? env.DSH_HOME : '';
+  const configured = raw.trim();
+  if (configured) return { dir: configured, display: '$DSH_HOME' };
+  return { dir: join(homedir(), '.dsh'), display: '~/.dsh' };
+}
+
+/**
+ * domain 为空且旧文件存在 → 读入旧格式（{prices:{[key]:{input..}}} 或更早的 {currency,rules[]}）
+ * 并写进 domain，旧文件改名 .migrated。任何失败只记日志，不影响正常使用。
+ */
+async function migrateLegacy(domain, logger) {
+  const home = resolveDshHome();
+  const legacy = join(home.dir, LEGACY_DIR, LEGACY_FILE);
+  let content;
+  try {
+    content = await readFile(legacy, 'utf8');
+  } catch {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return false;
+  }
+  // 旧 → 新：{ currency, rules[] } 或 { prices:{[key]:Prices} }
+  const data = emptyData();
+  if (parsed && Array.isArray(parsed.rules)) {
+    for (const rule of parsed.rules) {
+      if (!rule || typeof rule.match !== 'string' || !rule.match) continue;
+      const entry = {};
+      for (const f of PRICE_KEYS) if (typeof rule[f] === 'number') entry[f] = rule[f];
+      if (Object.keys(entry).length) data.prices[rule.match] = { base: entry };
+      if (rule.isDefault && data.prices[rule.match]) data.defaultKey = rule.match;
+    }
+  } else if (parsed && parsed.prices && typeof parsed.prices === 'object') {
+    for (const key of Object.keys(parsed.prices)) {
+      if (!KEY_RE.test(key)) continue;
+      const r = cleanPrices(parsed.prices[key], key);
+      if (!r.error && Object.keys(r.data).length) data.prices[key] = { base: r.data };
+    }
+    if (typeof parsed.defaultKey === 'string' && data.prices[parsed.defaultKey]) data.defaultKey = parsed.defaultKey;
+  }
+  const normalized = normalizePricing(data);
+  if (normalized.error) return false;
+  await writeData(domain, normalized.data);
+  try {
+    await rename(legacy, `${legacy}.migrated`);
+  } catch (error) {
+    logger?.warn?.(`[dsh-overhaul] cost-estimate: 旧文件已迁移但改名失败: ${String(error)}`);
+  }
+  logger?.info?.(`[dsh-overhaul] cost-estimate: 已把旧版 ${LEGACY_DIR}/${LEGACY_FILE} 迁移到 storageDomain`);
+  return true;
+}
+
+// ── 读写 ─────────────────────────────────────────────────────────
+
+/** 每个 apply 实例一份：打开的 domain、内存快照、修订号（domain 本身没有 revision 概念）。 */
+function createStore() {
+  return { domain: null, data: emptyData(), seq: 0, digest: '' };
+}
+
+function computeRevision(store) {
+  return `${store.seq}-${store.digest}`;
+}
+
+function refreshDigest(store) {
+  store.digest = fnv1a(stableStringify(store.data));
+}
+
+async function writeData(domain, data) {
+  const pricesTable = domain.table('prices');
+  const periodsTable = domain.table('periods');
+  const existingPrices = new Set(pricesTable.keys());
+  const existingPeriods = new Set(periodsTable.keys());
+  const ops = [];
+  for (const key of Object.keys(data.prices)) {
+    ops.push(() => pricesTable.put(key, data.prices[key]));
+    existingPrices.delete(key);
+  }
+  for (const key of existingPrices) ops.push(() => pricesTable.delete(key));
+  for (const p of data.periods) {
+    ops.push(() => periodsTable.put(p.id, p));
+    existingPeriods.delete(p.id);
+  }
+  for (const id of existingPeriods) ops.push(() => periodsTable.delete(id));
+  for (const op of ops) await op();
+  const g = domain.global.get() || {};
+  const nextGlobal = data.defaultKey ? { defaultKey: data.defaultKey } : {};
+  if (stableStringify(g) !== stableStringify(nextGlobal)) await domain.global.set(nextGlobal);
 }
 
 // ── HTTP 辅助 ────────────────────────────────────────────────────
@@ -237,7 +425,6 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-/** 读取请求体；超过 limit 时返回 null，让调用方回 413。 */
 async function readBody(req, limit) {
   const chunks = [];
   let total = 0;
@@ -251,11 +438,7 @@ async function readBody(req, limit) {
 
 // ── 路由处理 ─────────────────────────────────────────────────────
 
-/**
- * 单条路由处理器。PUT 流程：校验 → 并发检查 → 原子写入 → 回读快照。
- * 任何一步失败都返回带 `error` 文本的 JSON，不向界面抛裸堆栈。
- */
-async function handle(request, response, llm) {
+async function handle(request, response, llm, store) {
   const method = request.method;
   if (method === 'HEAD') {
     response.writeHead(200, { 'Cache-Control': 'no-store', Allow: 'GET, HEAD, PUT' });
@@ -263,9 +446,8 @@ async function handle(request, response, llm) {
     return;
   }
   if (method === 'GET') {
-    const snapshot = await readSnapshot();
     const models = await listCatalog(llm);
-    sendJson(response, 200, { ok: true, ...snapshot, models });
+    sendJson(response, 200, { ok: true, revision: computeRevision(store), data: store.data, models });
     return;
   }
   if (method !== 'PUT') {
@@ -295,17 +477,17 @@ async function handle(request, response, llm) {
     sendJson(response, 400, { ok: false, error: normalized.error });
     return;
   }
-
-  const current = await readSnapshot();
-  if (typeof body.expectedRevision === 'string' && body.expectedRevision !== current.revision) {
-    sendJson(response, 409, { ok: false, error: 'conflict', current });
+  if (typeof body.expectedRevision === 'string' && body.expectedRevision !== computeRevision(store)) {
+    sendJson(response, 409, { ok: false, error: 'conflict', current: { revision: computeRevision(store), data: store.data } });
     return;
   }
 
-  const file = join(resolveDshHome().dir, DATA_DIR, FILE_NAME);
-  await writeAtomic(file, `${JSON.stringify(normalized.data, null, 2)}\n`);
-  const snapshot = await readSnapshot();
-  sendJson(response, 200, { ok: true, ...snapshot, models: await listCatalog(llm) });
+  await writeData(store.domain, normalized.data);
+  store.data = normalized.data;
+  store.seq += 1;
+  refreshDigest(store);
+  const models = await listCatalog(llm);
+  sendJson(response, 200, { ok: true, revision: computeRevision(store), data: store.data, models });
 }
 
 // ── 插件入口 ─────────────────────────────────────────────────────
@@ -316,19 +498,58 @@ async function handle(request, response, llm) {
  */
 export function apply(ctx, config) {
   void config;
+  const store = createStore();
   // 通过 DSH web 服务器暴露路由。无 webServer（headless profile）时保持惰性。
   // 不声明 auth → 默认 required（登录态）：单价配置影响所有页面的金额显示，必须鉴权。
   ctx.inject(['webServer'], (webCtx) => {
-    // `llm` 为可选服务：按请求惰性读取（它在 webServer 之后才注册也能拿到），
-    // 缺失时模型目录为空，页面退化为只能看已存价格。
-    const llmOf = () => (typeof webCtx.get === 'function' ? webCtx.get('llm') : webCtx.llm);
+    // storageDomain / llm 都是可选服务，按请求惰性读取；缺失时分别为「无持久化」与「空目录」。
+    const service = (name) => (typeof webCtx.get === 'function' ? webCtx.get(name) : webCtx[name]);
+    const logger = typeof webCtx.get === 'function' ? webCtx.get('logger') : undefined;
+
     webCtx.effect(
       () =>
         webCtx.webServer.register({
           kind: 'exact',
           path: API_PATH,
           handler(request, response) {
-            return handle(request, response, llmOf()).catch((error) => {
+            return (async () => {
+              // 首次请求时打开 domain；已被外部（facility.closeAll）关掉的也重开。storageDomain 缺失则回 503。
+              if (!store.domain || store.domain.closed) {
+                store.domain = null;
+                const storageDomain = service('storageDomain');
+                if (!storageDomain) {
+                  sendJson(response, 503, { ok: false, error: 'storageDomain unavailable' });
+                  return;
+                }
+                let domain;
+                try {
+                  domain = await storageDomain.open(DOMAIN_SPEC);
+                } catch (error) {
+                  // 功能点被快速 off→on 时，上一个实例的 close 可能还没完成：复用 facility 里仍打开的同名 domain，
+                  // 由本实例接管（上一个实例的 close 幂等、无害）。
+                  if (error && error.code === 'already-open' && typeof storageDomain.get === 'function') {
+                    domain = storageDomain.get(DOMAIN_NAME);
+                  }
+                  if (!domain) {
+                    logger?.warn?.(`[dsh-overhaul] cost-estimate: 打开 domain 失败: ${String(error)}`);
+                    throw error;
+                  }
+                }
+                store.domain = domain;
+                store.data = readData(domain);
+                const empty = store.data.periods.length === 0 && Object.keys(store.data.prices).length === 0;
+                if (empty) {
+                  try {
+                    if (await migrateLegacy(domain, logger)) store.data = readData(domain);
+                  } catch (error) {
+                    logger?.warn?.(`[dsh-overhaul] cost-estimate: 旧文件迁移失败: ${String(error)}`);
+                  }
+                }
+                store.seq += 1;
+                refreshDigest(store);
+              }
+              await handle(request, response, service('llm'), store);
+            })().catch((error) => {
               console.error('[dsh-overhaul] cost-estimate 路由处理失败:', error);
               if (response.headersSent) {
                 response.end();
@@ -340,5 +561,17 @@ export function apply(ctx, config) {
         }),
       'dsh-overhaul/cost-estimate: pricing route',
     );
+
+    // 卸载时关闭 domain（幂等）。
+    webCtx.effect(() => () => {
+      const domain = store.domain;
+      store.domain = null;
+      store.data = emptyData();
+      // 同步等待 close 完成，避免紧接着的新实例 open 撞上 already-open。
+      return domain ? domain.close().catch(() => {}) : undefined;
+    }, 'dsh-overhaul/cost-estimate: close domain');
   });
 }
+
+/** 测试辅助。 */
+export const __testing = { DOMAIN_SPEC, readData, writeData, emptyData, createStore, computeRevision };

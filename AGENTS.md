@@ -10,7 +10,7 @@
 | 浮窗资源监控 | `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 半透明胶囊浮窗，环形仪表显示 CPU / 内存 / GPU 占用，展开看温度传感器、磁盘、网络等 |
 | 隐藏登录入口 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` | 对称开关：开 → 禁用宿主账号插件组 |
 | 个性化（设置页编辑全局 `AGENTS.md`） | `dsh-overhaul-personalization` | `dsh-overhaul/personalization` | 设置导航加「个性化」页，手动保存、并发冲突检测 |
-| 金额预估 | `dsh-overhaul-cost-estimate` | `dsh-overhaul/cost-estimate` | 设置导航加「金额预估」页：打开即列出全部可用模型、直接在模型旁填单价；用量弹窗注入预估金额四行（缓存 / 输入 / 输出 / 总量），不填价格不显示 |
+| 金额预估 | `dsh-overhaul-cost-estimate` | `dsh-overhaul/cost-estimate` | 设置导航加「金额预估」页：打开即列出全部可用模型、直接在模型旁填单价，支持按提供方划分峰谷分时价；用量弹窗按消息发出时刻注入预估金额四行（缓存 / 输入 / 输出 / 总量），不填价格不显示。数据走 `storageDomain` |
 
 第一行裸包名行 `dsh-overhaul`（包根 `index.js`）**不是功能点，不可删、不可关**：DSH 的 client-modules 只从「行名恰为裸包名」的行发现包的 `client.js`，去掉它整个包的前端 UI 都不会下发且无任何报错；它同时承载隐藏登录入口的 Host 侧开关协调器。
 
