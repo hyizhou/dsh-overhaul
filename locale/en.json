@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Little Whale Overhaul",
-    "description": "Little Whale Overhaul — a toolbox for DeepSeek Harness: Skill Manager panel, floating resource monitor, hidden sign-in entry, message edit & retry, and Personalization (edit the global AGENTS.md from Settings). This is the package root row: it carries the shared frontend of every component and the Login Hider coordinator, and is not a feature itself. Turning it off hides every component UI even while their switches stay on, so keep it enabled and toggle the component rows below instead.",
+    "description": "Little Whale Overhaul — a toolbox for DeepSeek Harness: Skill Manager panel, floating resource monitor, hidden sign-in entry, and Personalization (edit the global AGENTS.md from Settings). This is the package root row: it carries the shared frontend of every component and the Login Hider coordinator, and is not a feature itself. Turning it off hides every component UI even while their switches stay on, so keep it enabled and toggle the component rows below instead.",
     "detail": "docs/DETAIL.md"
   }
 }

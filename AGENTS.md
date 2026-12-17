@@ -9,7 +9,6 @@
 | 技能管理器 | `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` |
 | 浮窗资源监控 | `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` |
 | 隐藏登录入口 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` |
-| 消息编辑与重试 | `dsh-overhaul-message-retry` | `dsh-overhaul/message-retry` |
 | 个性化（设置页编辑全局 `AGENTS.md`） | `dsh-overhaul-personalization` | `dsh-overhaul/personalization` |
 
 第一行裸包名行 `dsh-overhaul`（包根 `index.js`）**不是功能点，不可删、不可关**：DSH 的 client-modules 只从「行名恰为裸包名」的行发现包的 `client.js`，去掉它整个包的前端 UI 都不会下发且无任何报错；它同时承载隐藏登录入口的 Host 侧开关协调器。

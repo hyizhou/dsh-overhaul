@@ -12,7 +12,6 @@
 | `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` | 技能面板 UI + HTTP 路由 | 原 `@local/skill-manager` |
 | `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 采样路由 + 胶囊浮窗 UI | 原 `@local/dsh-float-monitor` |
 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` | 对称开关代理：开 → 禁用宿主账号插件组；关 / 整包禁用 → 自动恢复 | 新增 |
-| `dsh-overhaul-message-retry` | `dsh-overhaul/message-retry` | 上一轮消息加「编辑」/「重试」，经 forkSession 重新发送或无痕重生成 | 新增 |
 | `dsh-overhaul-personalization` | `dsh-overhaul/personalization` | 设置导航加「个性化」页：编辑全局 `$DSH_HOME/AGENTS.md`，手动保存、原子写入、并发冲突检测 | 新增 |
 
 Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（登录态路由的 HEAD 探测随同源 cookie 一起鉴权），路由出现 / 消失时自动挂载 / 卸载界面，无需刷新页面。Login Hider 为纯 Host 侧功能，由包根挂载的 `features/login-hider/sync.js` 监听 `plugin-manager/operation` 对称翻转宿主账号插件组。
@@ -24,14 +23,13 @@ Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路
 ```
 dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 ├── package.json               ← 包清单（每个功能点一个子路径插件 + locale + icon）
-├── cordis.patch.yml           ← 包根行 + 5 行组件及默认配置
+├── cordis.patch.yml           ← 包根行 + 4 行组件及默认配置
 ├── index.js                   ← 包根：client.js 发现锚点 + Login Hider 协调器
 ├── client.js                  ← Client 入口：功能 UI + 组件存活探测（每个功能一个 defineFeature 闭包）
 ├── features/
 │   ├── skill-manager/         ← host.js（路由）+ locale/ + icon.svg
 │   ├── float-monitor/         ← host.js（采样循环 + 快照路由）+ locale/ + icon.svg
 │   ├── login-hider/           ← host.js + sync.js（Host 侧开关协调器）+ locale/ + icon.svg
-│   ├── message-retry/         ← host.js（配置路由；UI 在 client.js）+ locale/ + icon.svg
 │   └── personalization/       ← host.js（AGENTS.md 读写路由；UI 在 client.js 设置页）+ locale/ + icon.svg
 ├── locale/                    ← 包级标题 / 描述 / 详情页指针
 ├── docs/
@@ -53,7 +51,7 @@ dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 
 - 链接安装下从插件目录解析不到 `@deepseek-ai/dsh-home-paths`，就按它的优先级自己解析：非空白 `$DSH_HOME` > `~/.dsh`；给用户看的路径用符号化形式（`$DSH_HOME/...` / `~/.dsh/...`），不暴露绝对路径。
 - 写文件一律「同目录临时文件 + rename」原子覆盖，并带 `expectedRevision`（mtime+字节数）做并发检查，冲突返回 409 让界面决定，绝不静默覆盖。
-- 这类路由不写 `auth`（默认 `required` 登录态），不要像浮窗 / message-retry 那样开匿名路由。
+- 这类路由不写 `auth`（默认 `required` 登录态），不要像浮窗那样开匿名路由。
 - 宿主 `dsh-agent-instructions` 不监视文件：保存只对新会话立即生效，已打开的会话要等下一次 read/write/edit 工具调用才刷新，界面上要把这一点说清楚。
 
 ## 开发约定

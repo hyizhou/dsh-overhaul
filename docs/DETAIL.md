@@ -42,27 +42,7 @@
 - **冷启动对账**：容器重启或安装后首次激活时，把账号插件组收敛到与组件开关一致的状态
 - 其它依赖已核对：聊天主界面不依赖它；朗读 / 语音输入对它的 `accountSignIn` 是可选注入，缺失即跳过、不报错
 
-### 4. 消息编辑与重试
-
-在聊天主界面的**上一轮**用户消息操作行增加「编辑」、**上一轮**助手回复操作行增加「重试」，可修改后重发或重新生成回答；消息发送/生成进行中两个按钮均禁用。
-
-**实现原理（Fork 分支式）**：DSH 会话是只追加的事件日志，已提交的消息不可修改或删除。「编辑」与「重试」都通过 `forkSession(atSeq = 目标用户消息 seq − 1)` 从该用户消息之前派生出一个**子会话**，在子会话中 `prompt(新文本)`，再 `openSession(子会话)` 跳转过去。需要注意：
-
-- **每次编辑 / 重试都会产生一个新会话**（与内置「分支」按钮的行为一致），原会话完整保留，不会被改动或删除；
-- **重试是「无痕重生成」**：子会话里模型看不到旧的助手回复，相当于从未问过、重新回答一次。这与内置的「空草稿提交 = 原生续跑重试」（保留旧回复、在原会话里再生成一次）是两种不同的语义；
-
-**边界与限制**：
-
-- 若目标用户消息就是会话的第一条消息（没有更早的 seq 可派生），改为新建一个空会话再提交；
-- **附件 / 图片不随分支携带**：编辑重发只发送纯文本；
-- 编辑器只取消息中的文本段，富文本 / 工具调用块不进入编辑框；
-- 若「停止」发生在本轮首条助手消息落盘之前，宿主不会为该合成节点派发 `assistant-actions` slot，此时没有「重试」按钮（框架限制）；
-- 最后一轮若有 steer（中途追加指令）消息，「编辑」按钮不显示（避免分支时静默丢弃 steer）；「重试」仍可用，会从该轮原始提问重新生成。
-
-- 配置：`enableEdit`（bool，默认 true）、`enableRetry`（bool，默认 true）
-- Client slot：`dsh-overhaul-message-retry-edit`（用户消息「编辑」按钮）、`dsh-overhaul-message-retry-retry`（助手回复「重试」按钮）；locale 命名空间 `message-retry`（`ctx.locale.bind`），UI 词典内联于 client.js；`features/message-retry/locale/*.json` 仅含组件 meta
-
-### 5. 个性化
+### 4. 个性化
 
 在设置面板左侧导航新增「个性化」页，直接编辑 DSH 的**全局指令文件** `$DSH_HOME/AGENTS.md`（未设置 `$DSH_HOME` 时为 `~/.dsh/AGENTS.md`）。这份文件由宿主 `dsh-agent-instructions` 在每个会话的首次请求时注入（界面里看到的 "Instructions from: $DSH_HOME/AGENTS.md"），对所有工作区生效。
 
@@ -80,16 +60,15 @@
 ## 开关方式
 
 - **插件详情页**：「包含的组件」按行开关（推荐）。
-- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-overhaul-skill-manager` / `include:dsh-overhaul-float-monitor` / `include:dsh-overhaul-login-hider` / `include:dsh-overhaul-message-retry` / `include:dsh-overhaul-personalization`）+ `enabled`。
+- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-overhaul-skill-manager` / `include:dsh-overhaul-float-monitor` / `include:dsh-overhaul-login-hider` / `include:dsh-overhaul-personalization`）+ `enabled`。
 - **用户补丁层**：覆盖对应行的 `disabled` 或 `config`。
 
-Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/message-retry/config`、`/api/personalization/agents-md`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测）。
+Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/personalization/agents-md`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测）。
 
 ## 数据通道
 
 - `/skill-manager/*` → 技能管理路由（登录态）
 - `GET /api/float-monitor/snapshot` → 最新快照 + 历史环形缓冲（匿名路由，供浮窗轮询）
-- `GET /api/message-retry/config` → `{ enableEdit, enableRetry }`（匿名路由，HEAD 探测用）
 - `GET/HEAD/PUT /api/personalization/agents-md` → 全局 `AGENTS.md` 快照 / 写入（登录态；HEAD 探测用）
 
 ## 目录结构
@@ -97,14 +76,13 @@ Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路
 ```
 dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 ├── package.json             ← 包清单（每个功能点一个子路径插件 + locale + icon）
-├── cordis.patch.yml         ← 三行组件 + 各自默认配置
+├── cordis.patch.yml         ← 四行组件 + 各自默认配置
 ├── index.js                 ← 包根占位（功能全部在子路径插件中）
 ├── client.js                ← Client 入口：功能 UI + 组件存活探测
 ├── features/
 │   ├── skill-manager/       ← host.js + locale/ + icon.svg
 │   ├── float-monitor/       ← host.js + locale/ + icon.svg
 │   ├── login-hider/         ← host.js + sync.js + locale/ + icon.svg
-│   ├── message-retry/       ← host.js（仅配置路由，UI 在 client.js）+ locale/ + icon.svg
 │   └── personalization/     ← host.js（AGENTS.md 读写路由，UI 在 client.js）+ locale/ + icon.svg
 ├── locale/                  ← 包级标题 / 描述 / 详情页指针
 ├── docs/DETAIL.md           ← 插件详情页文档

@@ -26,11 +26,6 @@
     - id: dsh-overhaul-login-hider
       name: 'dsh-overhaul/login-hider'
       config: {}
-    - id: dsh-overhaul-message-retry
-      name: 'dsh-overhaul/message-retry'
-      config:
-        enableEdit: true
-        enableRetry: true
     - id: dsh-overhaul-personalization
       name: 'dsh-overhaul/personalization'
       config: {}

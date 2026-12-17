@@ -7,13 +7,13 @@
  *
  * 检查项：
  *   1. package.json 必填字段 / exports / files / engines.dsh
- *   2. cordis.patch.yml 五行功能组件（dsh-overhaul-skill-manager / dsh-overhaul-float-monitor / dsh-overhaul-login-hider / dsh-overhaul-message-retry / dsh-overhaul-personalization）
+ *   2. cordis.patch.yml 四行功能组件（dsh-overhaul-skill-manager / dsh-overhaul-float-monitor / dsh-overhaul-login-hider / dsh-overhaul-personalization）
  *   3. locale/en.json、locale/zh.json 及各功能点 locale 的 meta 字段
  *   4. 包图标与各功能点图标有效且 ≤ 256 KiB
  *   5. docs/DETAIL.md 存在（meta.detail 指向）
  *   6. 全部 JS 文件语法检查（node --check，ESM 以 .mjs 校验）
  *   7. 各功能点文件齐备；client.js 模块 id 与包名一致
- *   8. message-retry / personalization 功能点：host.js 导出 / package.json exports / client.js UI 探测
+ *   8. personalization 功能点：host.js 导出 / package.json exports / client.js UI 探测
  *   9. 无遗留 {{PLACEHOLDER}} 占位符
  */
 
@@ -95,9 +95,6 @@ if (pkg) {
     './login-hider',
     './login-hider/locale/*.json',
     './login-hider/icon',
-    './message-retry',
-    './message-retry/locale/*.json',
-    './message-retry/icon',
     './personalization',
     './personalization/locale/*.json',
     './personalization/icon',
@@ -141,7 +138,7 @@ if (!existsSync(patchPath)) {
   if (!/- id: dsh-overhaul\s*\n\s+name: 'dsh-overhaul'/.test(patch)) {
     fail('missing bare-package row "id: dsh-overhaul / name: dsh-overhaul" (required for client.js discovery)');
   } else ok('bare-package row: dsh-overhaul (client.js discovery anchor)');
-  for (const row of ['dsh-overhaul-skill-manager', 'dsh-overhaul-float-monitor', 'dsh-overhaul-login-hider', 'dsh-overhaul-message-retry', 'dsh-overhaul-personalization']) {
+  for (const row of ['dsh-overhaul-skill-manager', 'dsh-overhaul-float-monitor', 'dsh-overhaul-login-hider', 'dsh-overhaul-personalization']) {
     if (!patch.includes(`id: ${row}`)) fail(`missing component row "id: ${row}"`);
     else ok(`component row: ${row}`);
   }
@@ -248,7 +245,6 @@ for (const name of featureDirs) {
 if (existsSync(clientPath)) {
   const client = readFileSync(clientPath, 'utf-8');
   for (const [feature, probe] of [
-    ['messageRetry', '/api/message-retry/config'],
     ['personalization', '/api/personalization/agents-md'],
   ]) {
     if (!client.includes(`defineFeature('${feature}'`)) {
