@@ -9,8 +9,17 @@
 管理 DSH 扫描的两个技能目录：`<DSH_HOME>/skills`（可写）与 `~/.agents/skills`（只读兼容）。
 
 - Web 界面：侧栏面板列表中的「技能」图标 → 主栏管理面板
-- 列出 / 查看详情 / 手写创建 / ZIP 导入 / Git 仓库导入（扫描 → 确认两步流程）/ 删除
-- Host 路由：`/skill-manager/list`、`/skill-manager/add`、`/skill-manager/delete`、`/skill-manager/scan-zip`、`/skill-manager/confirm-zip`、`/skill-manager/scan-git`、`/skill-manager/confirm-git`
+- **技能不只是 SKILL.md**：一个技能目录可以带 `scripts/`（脚本）、`references/`（按需阅读的材料）、`assets/`（图片等资源）。列表卡片直接显示附属文件摘要（脚本 N / 引用 N / 资源 N / 单文件）；宿主识别失败（缺 name / description、非法 name、frontmatter 没闭合等）的技能标红色「宿主未识别」chip，并说明原因
+- **技能工作台（查看与创建是同一个页面，按模式开关功能）**
+  - 左侧文件树：SKILL.md 置顶、目录优先；行悬停出现 下载 / 重命名 / 删除；底部 新建文件 / 上传 / 新建目录；可把文件直接拖进右侧上传（默认不覆盖同名文件，撞名时弹窗选「跳过已存在」或「全部覆盖」）
+  - 右侧内容区：文本文件带行号预览，图片内嵌显示，二进制 / 超过 1 MiB 的文件给下载入口；「编辑」进入零依赖 textarea 编辑器，Ctrl/⌘+S 保存、Tab 缩进、有未保存草稿时按路径保留并在树上打点，返回 / 关闭页面都会拦截提示
+  - 保存带版本校验：编辑期间文件被外部改过 → 409 冲突栏「重新加载 / 仍要保存」；被外部删掉 → 「重新加载 / 用当前内容重新创建」
+  - 新建文件时可勾选「可执行」（chmod +x），文件头也能一键切换；单文件技能（`<name>.md`）在工作台里一键「转换为目录束」后即可添加附属文件
+  - 创建模式：填目录名（kebab-case）+ 直接编辑完整 SKILL.md 原文（模板里的 name 随目录名同步），创建成功后原地切到编辑模式继续添加脚本 / 引用
+  - 只读目录（Agent 技能）禁用编辑 / 上传 / 删除 / 重命名，仅可预览、复制、下载
+- 导出：任意技能一键导出为 ZIP（顶层目录 `<name>/`，纯 JS 生成、无外部依赖）；导入：ZIP 包 / Git 仓库两步流程（扫描预览显示每个技能的附属文件数 → 确认），整个技能目录一起导入（脚本、引用、资源），自动跳过 `.git` / `node_modules` / `__pycache__`
+- Host 路由（均登录态）：`/skill-manager/ping`（存活探测）、`/list`、`/add`、`/delete`、`/convert`、`/files`、`/file`（GET / PUT）、`/file/raw`、`/upload`、`/mkdir`、`/move`、`/delete-file`、`/chmod`、`/export`、`/scan-zip`、`/confirm-zip`、`/scan-git`、`/confirm-git`
+- 安全：相对路径校验（禁 `..` / 反斜杠 / NUL）、realpath 包含性检查（指向技能目录外的符号链接不可读写，删除只删链接本身）、SKILL.md 禁删禁改名、原子写（临时文件 + rename）、上传 ≤ 32 MiB、JSON 体 ≤ 48 MiB
 - 本组件刻意不注册任何面向模型的工具（损坏的工具 schema 会被注入进每一次 LLM API 请求）
 - 配置：无
 

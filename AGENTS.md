@@ -4,12 +4,12 @@
 
 每个功能点是一个**子路径插件 + 独立 Loader 行**（见 `cordis.patch.yml`），在插件详情页「包含的组件」中各占一行，可单独开关、各有图标与配置：
 
-| 功能点 | 组件行 id | 子路径插件 |
-| --- | --- | --- |
-| 技能管理器 | `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` |
-| 浮窗资源监控 | `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` |
-| 隐藏登录入口 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` |
-| 个性化（设置页编辑全局 `AGENTS.md`） | `dsh-overhaul-personalization` | `dsh-overhaul/personalization` |
+| 功能点 | 组件行 id | 子路径插件 | 说明 |
+| --- | --- | --- | --- |
+| 技能管理器 | `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` | 技能列表 + 技能工作台（查看 = 创建同一页面，管理整个技能目录而不只是 SKILL.md），ZIP 导入 / 导出 |
+| 浮窗资源监控 | `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 半透明胶囊浮窗显示 CPU / 内存 / 温度 / GPU 等 |
+| 隐藏登录入口 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` | 对称开关：开 → 禁用宿主账号插件组 |
+| 个性化（设置页编辑全局 `AGENTS.md`） | `dsh-overhaul-personalization` | `dsh-overhaul/personalization` | 设置导航加「个性化」页，手动保存、并发冲突检测 |
 
 第一行裸包名行 `dsh-overhaul`（包根 `index.js`）**不是功能点，不可删、不可关**：DSH 的 client-modules 只从「行名恰为裸包名」的行发现包的 `client.js`，去掉它整个包的前端 UI 都不会下发且无任何报错；它同时承载隐藏登录入口的 Host 侧开关协调器。
 

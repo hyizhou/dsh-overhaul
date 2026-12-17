@@ -9,7 +9,7 @@
 | 行 id | 子路径插件 | 说明 | 来源 |
 | --- | --- | --- | --- |
 | `dsh-overhaul` | `dsh-overhaul`（包根） | **不是功能点**：client.js 发现锚点（DSH client-modules 只从裸包名行发现前端）+ Login Hider 协调器宿主。**不可删、不可关** | — |
-| `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` | 技能面板 UI + HTTP 路由 | 原 `@local/skill-manager` |
+| `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` | 技能列表 + 技能工作台 UI（查看 = 创建同一页面：文件树、预览 / 编辑、上传 / 重命名 / 删除 / 可执行、ZIP 导入导出）+ HTTP 路由 | 原 `@local/skill-manager` |
 | `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 采样路由 + 胶囊浮窗 UI | 原 `@local/dsh-float-monitor` |
 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` | 对称开关代理：开 → 禁用宿主账号插件组；关 / 整包禁用 → 自动恢复 | 新增 |
 | `dsh-overhaul-personalization` | `dsh-overhaul/personalization` | 设置导航加「个性化」页：编辑全局 `$DSH_HOME/AGENTS.md`，手动保存、原子写入、并发冲突检测 | 新增 |

@@ -245,6 +245,7 @@ for (const name of featureDirs) {
 if (existsSync(clientPath)) {
   const client = readFileSync(clientPath, 'utf-8');
   for (const [feature, probe] of [
+    ['skillManager', '/skill-manager/ping'],
     ['personalization', '/api/personalization/agents-md'],
   ]) {
     if (!client.includes(`defineFeature('${feature}'`)) {

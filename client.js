@@ -7,7 +7,7 @@
  * 异常只让该功能缺席，不影响其它功能（见 defineFeature）。
  *
  * Client 周期期探测各功能点的 Host 路由是否存活：
- *   - /skill-manager/list            存活 → 挂载侧栏“技能”面板图标 + 主栏管理面板
+ *   - /skill-manager/ping             存活 → 挂载侧栏“技能”面板图标 + 主栏管理面板
  *   - /api/float-monitor/snapshot    存活 → 挂载 shell.overlay 半透明资源胶囊浮窗
  *   - /api/personalization/agents-md 存活 → 设置导航加「个性化」页（编辑全局 AGENTS.md）
  * （Login Hider 为纯 Host 侧功能点，无需 Client 探测——
@@ -51,60 +51,124 @@ window.__ModuleLoader__.load({
     // ================================================================
 
     skillManager: defineFeature('skillManager', function () {
+    // ── API ─────────────────────────────────────────────────────
+
+    const SM_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+    const SCRIPT_EXT_RE = /\.(sh|bash|zsh|fish|ps1|bat|cmd|py|js|mjs|cjs|ts|rb|go|rs|java|c|cpp|php|pl|lua|r)$/i;
+    const MAX_RENDER_LINES = 5000;
+    const UPLOAD_MAX_BYTES = 32 * 1024 * 1024;
+
+    /** fetch + JSON；非 2xx 也返回 { status, ok, data }，让调用方处理 409 等业务状态。 */
+    async function smFetch(url, method, body) {
+      const res = await fetch(url, {
+        method: method,
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      let data = null;
+      try { data = await res.json(); } catch (e) { data = null; }
+      return { status: res.status, ok: res.ok, data: data };
+    }
+
+    function smUrl(path, params) {
+      const q = new URLSearchParams();
+      for (const k of Object.keys(params || {})) {
+        if (params[k] !== undefined && params[k] !== null) q.set(k, params[k]);
+      }
+      const s = q.toString();
+      return path + (s ? '?' + s : '');
+    }
+
     const SM_API = {
-      async list() {
-        const res = await fetch('/skill-manager/list');
-        return res.json();
-      },
-      async add(name, description, body) {
-        const res = await fetch('/skill-manager/add', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, description, body }),
-        });
-        return res.json();
-      },
-      async delete(directory, name) {
-        const res = await fetch('/skill-manager/delete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ directory, name }),
-        });
-        return res.json();
-      },
-      async importZip(base64Data, filename) {
-        const res = await fetch('/skill-manager/scan-zip', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data: base64Data, filename }),
-        });
-        return res.json();
-      },
-      async confirmZip(base64Data, filename) {
-        const res = await fetch('/skill-manager/confirm-zip', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data: base64Data, filename }),
-        });
-        return res.json();
-      },
-      async scanGit(url, subdir) {
-        const res = await fetch('/skill-manager/scan-git', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url, subdir }),
-        });
-        return res.json();
-      },
-      async confirmGit(url, subdir) {
-        const res = await fetch('/skill-manager/confirm-git', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url, subdir }),
-        });
-        return res.json();
-      },
+      list: () => fetch('/skill-manager/list', { cache: 'no-store' }).then(r => r.json()),
+      add: (payload) => smFetch('/skill-manager/add', 'POST', payload),
+      deleteSkill: (directory, name) => smFetch('/skill-manager/delete', 'POST', { directory, name }),
+      convert: (directory, name) => smFetch('/skill-manager/convert', 'POST', { directory, name }),
+      files: (directory, name) => smFetch(smUrl('/skill-manager/files', { directory, name }), 'GET'),
+      file: (directory, name, path) => smFetch(smUrl('/skill-manager/file', { directory, name, path }), 'GET'),
+      // expectedRevision: string = 期望存在且版本一致；null = 期望不存在（新建）；undefined = 不检查
+      save: (directory, name, path, content, expectedRevision, executable) =>
+        smFetch('/skill-manager/file', 'PUT', { directory, name, path, content, expectedRevision, executable }),
+      // expectedRevision: null = 目标必须不存在（默认安全）| undefined = 覆盖
+      upload: (directory, name, path, data, executable, expectedRevision) =>
+        smFetch('/skill-manager/upload', 'POST', { directory, name, path, data, executable, expectedRevision }),
+      mkdir: (directory, name, path) => smFetch('/skill-manager/mkdir', 'POST', { directory, name, path }),
+      move: (directory, name, from, to) => smFetch('/skill-manager/move', 'POST', { directory, name, from, to }),
+      deleteFile: (directory, name, path, recursive) =>
+        smFetch('/skill-manager/delete-file', 'POST', { directory, name, path, recursive: !!recursive }),
+      chmod: (directory, name, path, executable) => smFetch('/skill-manager/chmod', 'POST', { directory, name, path, executable }),
+      rawUrl: (directory, name, path, download) =>
+        smUrl('/skill-manager/file/raw', { directory, name, path, download: download ? '1' : undefined }),
+      exportUrl: (directory, name) => smUrl('/skill-manager/export', { directory, name }),
     };
+
+    function smError(r, fallback) {
+      return (r && r.data && r.data.error) || fallback || ('HTTP ' + (r ? r.status : '?'));
+    }
+
+    // ── 小工具 ──────────────────────────────────────────────────
+
+    function fmtBytes(n) {
+      if (n === null || n === undefined || isNaN(n)) return '';
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / 1024 / 1024).toFixed(1) + ' MB';
+    }
+
+    function fmtTime(ms) {
+      if (!ms) return '';
+      try {
+        const d = new Date(ms);
+        const sameYear = d.getFullYear() === new Date().getFullYear();
+        const date = d.toLocaleDateString([], sameYear ? { month: '2-digit', day: '2-digit' } : { year: 'numeric', month: '2-digit', day: '2-digit' });
+        return date + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      } catch (e) { return ''; }
+    }
+
+    function baseName(p) {
+      const i = (p || '').lastIndexOf('/');
+      return i === -1 ? p : p.slice(i + 1);
+    }
+
+    function dirName(p) {
+      const i = (p || '').lastIndexOf('/');
+      return i === -1 ? '' : p.slice(0, i);
+    }
+
+    function joinPath(dir, name) {
+      return dir ? dir + '/' + name : name;
+    }
+
+    function extOf(p) {
+      const b = baseName(p);
+      const i = b.lastIndexOf('.');
+      return i <= 0 ? '' : b.slice(i + 1).toLowerCase();
+    }
+
+    function isScriptPath(p) {
+      return SCRIPT_EXT_RE.test(baseName(p));
+    }
+
+    /** 同源登录态下载：走 <a download>，cookie 自动带上。 */
+    function triggerDownload(url, filename) {
+      const a = document.createElement('a');
+      a.href = url;
+      if (filename) a.download = filename;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    function arrayBufferToBase64(buf) {
+      const bytes = new Uint8Array(buf);
+      const CH = 0x8000;
+      let out = '';
+      for (let i = 0; i < bytes.length; i += CH) {
+        out += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      }
+      return btoa(out);
+    }
 
     function useIsMobile() {
       const [mobile, setMobile] = useState(
@@ -119,6 +183,15 @@ window.__ModuleLoader__.load({
       return mobile;
     }
 
+    /** 新建技能的 SKILL.md 模板：名称随目录名同步，描述留给用户填。 */
+    function skillTemplate(name) {
+      const n = name || '';
+      return '---\nname: ' + n + '\ndescription: \n---\n\n# ' + (n || '技能名称') + '\n\n'
+        + '## 何时使用\n\n描述这个技能做什么、什么情况下该用它。\n\n'
+        + '## 步骤\n\n1. \n\n'
+        + '## 参考材料\n\n- `references/` 里放按需阅读的详细文档\n- `scripts/` 里放可直接执行的脚本\n';
+    }
+
     // ── Theme styles（技能管理器 · sm-* 前缀）────────────────────
 
     const SM_CSS = `
@@ -126,6 +199,8 @@ window.__ModuleLoader__.load({
 .sm-page-fill{display:flex;flex-direction:column;align-items:center;overflow-y:auto;overflow-x:hidden}
 .sm-wrap{box-sizing:border-box;max-width:880px;margin:0 auto;padding:26px 24px 56px}
 .sm-wrap-fill{box-sizing:border-box;width:100%;max-width:880px;flex:1;min-height:0;margin:0;display:flex;flex-direction:column;padding:26px 24px 16px}
+.sm-wrap-wide{max-width:1200px}
+.sm-wrap-fill.sm-wrap-wide{max-width:1200px}
 .sm-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:18px}
 .sm-logo{width:42px;height:42px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,var(--dsw-alias-button-primary-hover),var(--dsw-alias-button-primary-fill));box-shadow:0 3px 10px rgba(0,0,0,.16);color:var(--dsw-alias-label-primary-foreground)}
 .sm-logo svg{width:21px;height:21px}
@@ -141,6 +216,7 @@ window.__ModuleLoader__.load({
 .sm-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover);box-shadow:0 3px 12px rgba(0,0,0,.2)}
 .sm-btn-ghost{background:transparent;border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
 .sm-btn-ghost:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
+.sm-btn-sm{padding:5px 10px;font-size:12px;border-radius:8px}
 .sm-btn-danger{background:transparent;border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);color:var(--dsw-alias-state-error-primary)}
 .sm-btn-danger:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent)}
 .sm-btn-danger-solid{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-primary-foreground)}
@@ -153,22 +229,26 @@ window.__ModuleLoader__.load({
 .sm-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .sm-sec-title{font-size:13px;font-weight:600}
 .sm-count{font-size:11px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:1px 8px;line-height:16px}
-.sm-chip{font-size:11px;border-radius:6px;padding:2px 8px;line-height:16px;border:1px solid;white-space:nowrap}
+.sm-chip{font-size:11px;border-radius:6px;padding:2px 8px;line-height:16px;border:1px solid;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
 .sm-chip-success{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 9%,transparent)}
 .sm-chip-idle{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
 .sm-chip-error{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent)}
+.sm-chip-warn{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent)}
+.sm-chip svg{flex:none}
 .sm-list{display:flex;flex-direction:column;gap:8px}
 .sm-card{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);cursor:pointer;transition:border-color .15s,background .15s,transform .15s,box-shadow .15s}
 .sm-card:hover{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,.09)}
 .sm-card-main{flex:1;min-width:0}
 .sm-name{font-size:14px;font-weight:600;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm-name-dir{font-size:11px;color:var(--dsw-alias-label-secondary);font-weight:400;margin-left:6px;font-family:'SF Mono',Consolas,monospace}
 .sm-desc{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm-chips-row{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .sm-del{flex:none;display:inline-flex;align-items:center;gap:4px;opacity:0;border:none;background:transparent;color:var(--dsw-alias-state-error-primary);font-size:12px;cursor:pointer;padding:5px 9px;border-radius:8px;font-family:inherit;transition:opacity .15s,background .15s}
 .sm-card:hover .sm-del{opacity:.85}
 .sm-del:hover{opacity:1;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent)}
 .sm-chevron{flex:none;width:14px;height:14px;color:var(--dsw-alias-label-secondary);opacity:0;transition:opacity .15s,transform .15s}
 .sm-card:hover .sm-chevron{opacity:.7;transform:translateX(2px)}
-@media (pointer:coarse){.sm-del{opacity:1}.sm-chevron{display:none}}
+@media (pointer:coarse){.sm-del{opacity:1}.sm-chevron{display:none}.sm-wb-row-act{display:flex}}
 .sm-empty{border:1.5px dashed var(--dsw-alias-border-l2);border-radius:12px;padding:20px;text-align:center;color:var(--dsw-alias-label-secondary);font-size:13px}
 .sm-empty-sub{font-size:12px;opacity:.72;margin-top:4px}
 .sm-skel{height:58px;border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);animation:sm-pulse 1.4s ease-in-out infinite}
@@ -206,6 +286,7 @@ window.__ModuleLoader__.load({
 .sm-label-hint{margin-left:auto;font-weight:400;font-size:11.5px;color:color-mix(in srgb,var(--dsw-alias-label-secondary) 75%,transparent)}
 .sm-input,.sm-textarea{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13.5px;outline:none;font-family:inherit;transition:border-color .15s,box-shadow .15s}
 .sm-input:focus,.sm-textarea:focus{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 15%,transparent)}
+.sm-input-mono{font-family:'SF Mono',Consolas,monospace;font-size:12.5px}
 .sm-textarea{font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:13px;line-height:1.75;min-height:220px;resize:vertical}
 .sm-form-fill{flex:1;min-height:0;display:flex;flex-direction:column}
 .sm-textarea-fill{flex:1;min-height:60vh;resize:none}
@@ -229,6 +310,78 @@ window.__ModuleLoader__.load({
 @keyframes sm-rotate{to{transform:rotate(360deg)}}
 .sm-toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:9px 16px;border-radius:12px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.2);z-index:10000;max-width:86vw}
 .sm-dot{width:8px;height:8px;border-radius:50%;flex:none}
+/* ── 技能工作台 ── */
+.sm-wb{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
+.sm-wb-banner{display:flex;gap:8px;align-items:flex-start;border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.55;border:1px solid}
+.sm-wb-banner svg{flex:none;margin-top:2px}
+.sm-wb-banner-main{flex:1;min-width:0}
+.sm-wb-banner-main ul{margin:4px 0 0;padding-left:16px}
+.sm-wb-banner-main li{margin:2px 0}
+.sm-wb-banner-hard{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent)}
+.sm-wb-banner-hard svg{color:var(--dsw-alias-state-error-primary)}
+.sm-wb-banner-soft{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 6%,transparent)}
+.sm-wb-banner-soft svg{color:var(--dsw-alias-brand-primary)}
+.sm-wb-body{flex:1;min-height:0;display:grid;grid-template-columns:260px minmax(0,1fr);gap:12px}
+.sm-wb-tree{display:flex;flex-direction:column;min-height:0;border-radius:14px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.sm-wb-tree-head{display:flex;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px;font-weight:600;min-width:0}
+.sm-wb-tree-head-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'SF Mono',Consolas,monospace}
+.sm-wb-tree-scroll{flex:1;min-height:0;overflow:auto;padding:6px 4px}
+.sm-wb-tree-foot{display:flex;gap:6px;padding:8px;border-top:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
+.sm-wb-tree-hint{padding:8px 10px;font-size:11.5px;color:var(--dsw-alias-label-secondary);line-height:1.5;border-top:1px solid var(--dsw-alias-border-l1)}
+.sm-wb-tree-hint b{color:var(--dsw-alias-label-primary);font-weight:600}
+.sm-wb-row{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;font-size:12.5px;cursor:pointer;user-select:none;color:var(--dsw-alias-label-primary);min-height:28px}
+.sm-wb-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.sm-wb-row-on,.sm-wb-row-on:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}
+.sm-wb-row svg{flex:none;color:var(--dsw-alias-label-secondary)}
+.sm-wb-row-skill svg{color:var(--dsw-alias-brand-primary)}
+.sm-wb-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'SF Mono',Consolas,monospace;font-size:12px}
+.sm-wb-row-size{font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.sm-wb-row-act{display:none;gap:2px}
+.sm-wb-row:hover .sm-wb-row-act,.sm-wb-row-on .sm-wb-row-act{display:flex}
+.sm-wb-act{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:none;background:transparent;color:var(--dsw-alias-label-secondary);border-radius:6px;cursor:pointer;padding:0}
+.sm-wb-act:hover{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
+.sm-wb-act-danger:hover{color:var(--dsw-alias-state-error-primary)}
+.sm-wb-act-on{color:var(--dsw-alias-brand-primary)}
+.sm-wb-chevron{transition:transform .15s}
+.sm-wb-chevron-open{transform:rotate(90deg)}
+.sm-wb-dirty{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-brand-primary);flex:none}
+.sm-wb-ext{font-size:10px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:0 4px;line-height:14px;white-space:nowrap}
+.sm-wb-main{display:flex;flex-direction:column;min-height:0;border-radius:14px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.sm-wb-main-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 60%,transparent);flex-wrap:wrap}
+.sm-wb-main-path{font-family:'SF Mono',Consolas,monospace;font-size:12px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.sm-wb-main-meta{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-secondary);flex:1;min-width:0;flex-wrap:wrap}
+.sm-wb-main-act{display:flex;gap:6px;flex:none;flex-wrap:wrap}
+.sm-wb-main-body{flex:1;min-height:0;overflow:auto;position:relative}
+.sm-wb-main-body.drag{outline:2px dashed var(--dsw-alias-brand-primary);outline-offset:-8px}
+.sm-wb-pre-wrap{display:flex;min-width:100%;width:max-content}
+.sm-wb-gutter{flex:none;padding:12px 8px 12px 12px;text-align:right;color:color-mix(in srgb,var(--dsw-alias-label-secondary) 65%,transparent);font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:12px;line-height:1.7;user-select:none;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 50%,transparent);border-right:1px solid var(--dsw-alias-border-l1);min-width:44px;white-space:pre}
+.sm-wb-pre{margin:0;padding:12px 16px;font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:12px;line-height:1.7;white-space:pre;color:var(--dsw-alias-label-primary);flex:none}
+.sm-wb-pre-note{padding:8px 16px;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.sm-wb-editor{display:block;width:100%;height:100%;box-sizing:border-box;border:none;outline:none;resize:none;padding:12px 16px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:12.5px;line-height:1.7;white-space:pre;overflow:auto;tab-size:2}
+.sm-wb-img{display:block;max-width:100%;padding:16px;margin:0 auto}
+.sm-wb-center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:200px;height:100%;padding:30px;text-align:center;color:var(--dsw-alias-label-secondary);font-size:13px;box-sizing:border-box}
+.sm-wb-center-title{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.sm-wb-center-sub{font-size:12px;line-height:1.6}
+.sm-wb-center-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.sm-wb-foot{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 60%,transparent);flex-wrap:wrap}
+.sm-wb-status{flex:1;font-size:12px;color:var(--dsw-alias-label-secondary);display:flex;align-items:center;gap:6px;min-width:0}
+.sm-wb-status[data-dirty]{color:var(--dsw-alias-brand-primary)}
+.sm-wb-status[data-error]{color:var(--dsw-alias-state-error-primary)}
+.sm-wb-conflict{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-top:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 6%,transparent);font-size:12.5px;line-height:1.5}
+.sm-wb-conflict-actions{display:flex;gap:8px;flex-wrap:wrap}
+.sm-wb-conflict b{font-weight:600}
+.sm-wb-name{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.sm-wb-name label{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.sm-wb-name .sm-input{flex:1;min-width:200px}
+.sm-wb-name-err{flex-basis:100%;font-size:12px;color:var(--dsw-alias-state-error-primary)}
+.sm-wb-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none}
+.sm-wb-check input{margin:0}
+.sm-modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10001;padding:16px}
+.sm-modal{width:100%;max-width:460px;border-radius:16px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));border:1px solid var(--dsw-alias-border-l2);box-shadow:0 20px 60px rgba(0,0,0,.35);padding:18px;color:var(--dsw-alias-label-primary)}
+.sm-modal-title{font-size:14px;font-weight:700;margin-bottom:6px}
+.sm-modal-sub{font-size:12px;color:var(--dsw-alias-label-secondary);margin-bottom:12px;line-height:1.5}
+.sm-modal-sub code{font-family:'SF Mono',Consolas,monospace;font-size:11.5px;color:var(--dsw-alias-label-primary)}
+.sm-modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
 @media (prefers-reduced-motion:reduce){.sm-card,.sm-btn,.sm-chevron{transition:none}.sm-card:hover{transform:none}.sm-skel{animation:none}}
 @media (max-width:768px){
   .sm-wrap:not(.sm-wrap-fill){padding:16px 14px calc(28px + env(safe-area-inset-bottom,0px))}
@@ -244,6 +397,7 @@ window.__ModuleLoader__.load({
   .sm-title{font-size:17px;word-break:break-word}
   /* 触摸目标 ≥44px */
   .sm-btn{min-height:44px;padding:10px 16px}
+  .sm-btn-sm{min-height:36px;padding:8px 12px}
   .sm-back{min-height:44px;padding:10px 14px}
   .sm-del{min-height:44px;min-width:44px;padding:10px 12px;justify-content:center;opacity:1}
   .sm-del-text{display:none}
@@ -260,45 +414,85 @@ window.__ModuleLoader__.load({
   .sm-seg{display:flex;width:100%}
   .sm-seg-btn{flex:1;min-height:40px;padding:8px 10px}
   .sm-drop{padding:26px 14px}
+  /* 工作台：树在上（限高可滚），内容在下 */
+  .sm-wb-body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  .sm-wb-tree{max-height:32vh}
+  .sm-wb-row-act{display:flex}
+  .sm-wb-act{width:32px;height:32px}
+  .sm-wb-main-head{gap:6px}
+  .sm-wb-main-act{width:100%}
+  .sm-wb-main-act .sm-btn{flex:1}
 }
 `;
 
     // ── Icons ───────────────────────────────────────────────────
 
-    const IcShield = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '21', height: '21' },
-      h('path', { d: 'M12 3L5 5.6v5.6c0 4.6 3 8.9 7 10.2 4-1.3 7-5.6 7-10.2V5.6L12 3z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }),
-      h('path', { d: 'M9.2 11.8l2 2 3.6-4.2', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    const svg = (children, props) => h('svg', Object.assign({
+      viewBox: '0 0 24 24', fill: 'none', width: '14', height: '14',
+    }, props || {}), children);
+    const stroke = (d, extra) => h('path', Object.assign({
+      d: d, stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    }, extra || {}));
 
-    const IcPlus = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '14', height: '14' },
-      h('path', { d: 'M12 5v14M5 12h14', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }));
+    const IcShield = () => svg([
+      stroke('M12 3L5 5.6v5.6c0 4.6 3 8.9 7 10.2 4-1.3 7-5.6 7-10.2V5.6L12 3z'),
+      stroke('M9.2 11.8l2 2 3.6-4.2'),
+    ], { width: '21', height: '21' });
 
-    const IcImport = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '14', height: '14' },
-      h('path', { d: 'M12 3v10m0 0l-3.5-3.5M12 13l3.5-3.5M4.5 17.5V19A1.5 1.5 0 006 20.5h12a1.5 1.5 0 001.5-1.5v-1.5', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-
-    const IcSearch = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '14', height: '14' },
+    const IcPlus = () => svg([stroke('M12 5v14M5 12h14', { 'stroke-width': '2' })]);
+    const IcImport = () => svg([stroke('M12 3v10m0 0l-3.5-3.5M12 13l3.5-3.5M4.5 17.5V19A1.5 1.5 0 006 20.5h12a1.5 1.5 0 001.5-1.5v-1.5')]);
+    const IcSearch = () => svg([
       h('circle', { cx: '11', cy: '11', r: '6.5', stroke: 'currentColor', 'stroke-width': '1.8' }),
-      h('path', { d: 'M16 16l4.5 4.5', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round' }));
-
-    const IcChevron = () => h('svg', { className: 'sm-chevron', viewBox: '0 0 24 24', fill: 'none' },
-      h('path', { d: 'M9.5 6l6 6-6 6', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-
-    const IcBack = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '13', height: '13' },
-      h('path', { d: 'M14.5 6l-6 6 6 6', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-
-    const IcCopy = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '12', height: '12' },
+      stroke('M16 16l4.5 4.5'),
+    ]);
+    const IcChevron = () => svg([stroke('M9.5 6l6 6-6 6', { 'stroke-width': '2' })], { className: 'sm-chevron' });
+    const IcBack = () => svg([stroke('M14.5 6l-6 6 6 6', { 'stroke-width': '2' })], { width: '13', height: '13' });
+    const IcCopy = () => svg([
       h('rect', { x: '9', y: '9', width: '11', height: '11', rx: '2', stroke: 'currentColor', 'stroke-width': '1.7' }),
-      h('path', { d: 'M5 15H4.5A1.5 1.5 0 013 13.5v-9A1.5 1.5 0 014.5 3h9A1.5 1.5 0 0115 4.5V5', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round' }));
-
-    const IcCheck = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '15', height: '15' },
+      stroke('M5 15H4.5A1.5 1.5 0 013 13.5v-9A1.5 1.5 0 014.5 3h9A1.5 1.5 0 0115 4.5V5', { 'stroke-width': '1.7' }),
+    ], { width: '12', height: '12' });
+    const IcCheck = () => svg([
       h('circle', { cx: '12', cy: '12', r: '8.5', stroke: 'currentColor', 'stroke-width': '1.7' }),
-      h('path', { d: 'M8.5 12.3l2.4 2.4 4.6-5', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+      stroke('M8.5 12.3l2.4 2.4 4.6-5', { 'stroke-width': '1.7' }),
+    ], { width: '15', height: '15' });
+    const IcTrash = () => svg([stroke('M4.5 6.5h15M9.5 6V4.8c0-.7.6-1.3 1.3-1.3h2.4c.7 0 1.3.6 1.3 1.3V6M7 6.5l.8 12c.05.8.7 1.5 1.5 1.5h5.4c.8 0 1.45-.7 1.5-1.5l.8-12', { 'stroke-width': '1.6' })], { width: '12', height: '12' });
+    const IcDoc = () => svg([
+      stroke('M13.5 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8.5L13.5 3z', { 'stroke-width': '1.5' }),
+      stroke('M13.5 3v5.5H19M9 12.5h6M9 16h4', { 'stroke-width': '1.5' }),
+    ], { width: '38', height: '38', className: 'sm-drop-icon' });
+    const IcFile = () => svg([stroke('M13.5 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8.5L13.5 3z'), stroke('M13.5 3v5.5H19')], { width: '13', height: '13' });
+    const IcFolder = () => svg([stroke('M3.5 7A1.5 1.5 0 015 5.5h4l2 2.5h8A1.5 1.5 0 0120.5 9.5V18a1.5 1.5 0 01-1.5 1.5H5A1.5 1.5 0 013.5 18V7z')], { width: '13', height: '13' });
+    const IcScript = () => svg([stroke('M5 8l4 4-4 4'), stroke('M12 17h7', { 'stroke-width': '2' })], { width: '13', height: '13' });
+    const IcImage = () => svg([h('rect', { x: '4', y: '4.5', width: '16', height: '15', rx: '2', stroke: 'currentColor', 'stroke-width': '1.6' }), h('circle', { cx: '9', cy: '9.5', r: '1.5', stroke: 'currentColor', 'stroke-width': '1.4' }), stroke('M4.5 16.5l4-4 3 3 3.5-4 4.5 5', { 'stroke-width': '1.6' })], { width: '13', height: '13' });
+    const IcEdit = () => svg([stroke('M4 20h4l10.5-10.5a2.1 2.1 0 00-3-3L5 17v3z'), stroke('M13.5 7.5l3 3')], { width: '13', height: '13' });
+    const IcDownload = () => svg([stroke('M12 4v11m0 0l-4-4m4 4l4-4'), stroke('M5 19.5h14')]);
+    const IcUpload = () => svg([stroke('M12 15V4m0 0L8 8m4-4l4 4'), stroke('M5 19.5h14')]);
+    const IcRefresh = () => svg([stroke('M19 12a7 7 0 01-11.9 5'), stroke('M5 12a7 7 0 0111.9-5'), stroke('M17 3v4h-4'), stroke('M7 21v-4h4')]);
+    const IcZip = () => svg([stroke('M13.5 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8.5L13.5 3z'), stroke('M10 4h1.5M10 7h1.5M10 10h1.5M10 13h1.5'), h('rect', { x: '9.5', y: '15.5', width: '2.5', height: '2.5', rx: '.5', stroke: 'currentColor', 'stroke-width': '1.4' })]);
+    const IcLock = () => svg([h('rect', { x: '5', y: '10.5', width: '14', height: '10', rx: '2', stroke: 'currentColor', 'stroke-width': '1.7' }), stroke('M8 10.5V8a4 4 0 018 0v2.5', { 'stroke-width': '1.7' })], { width: '13', height: '13' });
+    const IcWarn = () => svg([stroke('M12 4l9 16H3L12 4z'), stroke('M12 10v4.5', { 'stroke-width': '2' }), h('circle', { cx: '12', cy: '17.3', r: '.9', fill: 'currentColor' })], { width: '15', height: '15' });
+    const IcInfo = () => svg([h('circle', { cx: '12', cy: '12', r: '8.5', stroke: 'currentColor', 'stroke-width': '1.7' }), stroke('M12 11v5.5', { 'stroke-width': '1.9' }), h('circle', { cx: '12', cy: '8', r: '1', fill: 'currentColor' })], { width: '15', height: '15' });
+    const IcX = () => svg([stroke('M6 6l12 12M18 6L6 18', { 'stroke-width': '2' })]);
+    const IcBolt = () => svg([stroke('M13 3L5 13.5h5L10.5 21 19 10.5h-5L13 3z', { 'stroke-width': '1.6' })], { width: '12', height: '12' });
+    const IcLink = () => svg([stroke('M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1.5 1.5'), stroke('M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1.5-1.5')], { width: '12', height: '12' });
+    const IcNewFolder = () => svg([stroke('M3.5 7A1.5 1.5 0 015 5.5h4l2 2.5h8A1.5 1.5 0 0120.5 9.5V18a1.5 1.5 0 01-1.5 1.5H5A1.5 1.5 0 013.5 18V7z'), stroke('M12 11v5M9.5 13.5h5')], { width: '13', height: '13' });
+    const IcNewFile = () => svg([stroke('M13.5 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8.5L13.5 3z'), stroke('M13.5 3v5.5H19'), stroke('M12 11.5v5M9.5 14h5')], { width: '13', height: '13' });
 
-    const IcTrash = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '12', height: '12' },
-      h('path', { d: 'M4.5 6.5h15M9.5 6V4.8c0-.7.6-1.3 1.3-1.3h2.4c.7 0 1.3.6 1.3 1.3V6M7 6.5l.8 12c.05.8.7 1.5 1.5 1.5h5.4c.8 0 1.45-.7 1.5-1.5l.8-12', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    const IcSkillMd = () => svg([
+      stroke('M13.5 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8.5L13.5 3z'),
+      stroke('M13.5 3v5.5H19M8.5 13h7M8.5 16.5h4.5'),
+    ], { width: '13', height: '13' });
+    const IcTreeChevron = () => svg([stroke('M9.5 6l6 6-6 6', { 'stroke-width': '2' })], { width: '12', height: '12' });
 
-    const IcDoc = () => h('svg', { viewBox: '0 0 24 24', fill: 'none', width: '38', height: '38', className: 'sm-drop-icon' },
-      h('path', { d: 'M13.5 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8.5L13.5 3z', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
-      h('path', { d: 'M13.5 3v5.5H19M9 12.5h6M9 16h4', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round' }));
+    /** 按扩展名给文件选图标。 */
+    function FileIcon(props) {
+      const p = props.path;
+      const ext = extOf(p);
+      if (p === 'SKILL.md') return h(IcSkillMd);
+      if (isScriptPath(p)) return h(IcScript);
+      if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'bmp', 'avif'].indexOf(ext) !== -1) return h(IcImage);
+      return h(IcFile);
+    }
 
     // ── Shared bits ─────────────────────────────────────────────
 
@@ -314,11 +508,12 @@ window.__ModuleLoader__.load({
         toast.msg);
     }
 
-    /** 页面骨架：顶部 <style> + 居中列容器。fill=true 时表单类内容撑满面板。 */
+    /** 页面骨架：顶部 <style> + 居中列容器。fill=true 时表单类内容撑满面板；wide=true 放宽到 1200px。 */
     function SmPage(props) {
+      const cls = 'sm-wrap' + (props.fill ? ' sm-wrap-fill' : '') + (props.wide ? ' sm-wrap-wide' : '');
       return h('div', { className: 'sm-page' + (props.fill ? ' sm-page-fill' : '') },
         h('style', { dangerouslySetInnerHTML: { __html: SM_CSS } }),
-        h('div', { className: 'sm-wrap' + (props.fill ? ' sm-wrap-fill' : '') }, props.children),
+        h('div', { className: cls }, props.children),
         h(SmToast, { toast: props.toast }));
     }
 
@@ -333,17 +528,513 @@ window.__ModuleLoader__.load({
         props.children ? h('div', { className: 'sm-head-actions' }, props.children) : null);
     }
 
-    // ── Detail view ─────────────────────────────────────────────
+    /** 模态对话框：遮罩点击 / Esc 关闭。 */
+    function SmDialog(props) {
+      useEffect(function () {
+        const onKey = function (e) { if (e.key === 'Escape') props.onClose(); };
+        window.addEventListener('keydown', onKey);
+        return function () { window.removeEventListener('keydown', onKey); };
+      }, [props.onClose]);
+      return h('div', { className: 'sm-modal-mask', onClick: function (e) { if (e.target === e.currentTarget) props.onClose(); } },
+        h('div', { className: 'sm-modal', role: 'dialog', 'aria-modal': 'true' },
+          h('div', { className: 'sm-modal-title' }, props.title),
+          props.sub ? h('div', { className: 'sm-modal-sub' }, props.sub) : null,
+          props.children));
+    }
 
-    function SkillDetailView(props) {
-      var s = props.skill;
-      var writable = s.directory === 'dsh';
-      var confirming = props.pendingDelete !== null;
-      var [copied, setCopied] = useState(false);
+    /** 路径输入对话框（新建文件 / 新建目录 / 重命名共用）。 */
+    function PathDialog(props) {
+      const [value, setValue] = useState(props.initial || '');
+      const [executable, setExecutable] = useState(props.executableDefault || false);
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState('');
+      const trimmed = value.trim().replace(/^\/+|\/+$/g, '');
+      const valid = trimmed.length > 0 && !/\.\.(\/|$)/.test(trimmed) && !trimmed.includes('\\');
+      const looksLikeScript = isScriptPath(trimmed);
 
-      var copyBody = async function () {
+      const submit = async function (e) {
+        e.preventDefault();
+        if (!valid || busy) return;
+        setBusy(true);
+        setError('');
         try {
-          await navigator.clipboard.writeText(s.body || '');
+          await props.onSubmit(trimmed, executable);
+        } catch (err) {
+          setError((err && err.message) || String(err));
+        }
+        setBusy(false);
+      };
+
+      return h(SmDialog, { title: props.title, sub: props.sub, onClose: busy ? function () {} : props.onClose },
+        h('form', { onSubmit: submit },
+          h('div', { className: 'sm-field' },
+            h('input', {
+              className: 'sm-input sm-input-mono', type: 'text', autoFocus: true,
+              placeholder: props.placeholder, value: value, spellCheck: false,
+              onChange: function (e) { setValue(e.target.value); },
+            }),
+            error ? h('div', { className: 'sm-field-err' }, error)
+              : (value && !valid) ? h('div', { className: 'sm-field-err' }, '路径需为相对路径，不能包含 .. 或反斜杠') : null),
+          props.allowExecutable
+            ? h('label', { className: 'sm-wb-check', style: { marginBottom: '8px' } },
+                h('input', { type: 'checkbox', checked: executable, onChange: function (e) { setExecutable(e.target.checked); } }),
+                h(IcBolt), '可执行（chmod +x，供 SKILL.md 里 ./scripts/... 直接调用）',
+                looksLikeScript ? null : h('span', { className: 'sm-label-hint' }, '通常只有脚本需要'))
+            : null,
+          h('div', { className: 'sm-modal-actions' },
+            h('button', { type: 'button', className: 'sm-btn sm-btn-ghost', disabled: busy, onClick: props.onClose }, '取消'),
+            h('button', { type: 'submit', className: 'sm-btn sm-btn-primary', disabled: busy || !valid },
+              busy ? h('span', { className: 'sm-spin' }) : null, props.submitLabel || '确定'))));
+    }
+
+    /** 宿主识别问题横幅：hard（宿主会忽略）/ soft（建议）分开。 */
+    function IssuesBanner(props) {
+      const issues = props.issues || [];
+      const hard = issues.filter(function (i) { return i.hard; });
+      const soft = issues.filter(function (i) { return !i.hard; });
+      if (hard.length === 0 && soft.length === 0) return null;
+      const render = function (list, kind, icon, title) {
+        return h('div', { className: 'sm-wb-banner sm-wb-banner-' + kind, role: kind === 'hard' ? 'alert' : undefined },
+          icon,
+          h('div', { className: 'sm-wb-banner-main' },
+            h('div', null, title),
+            h('ul', null, list.map(function (i, idx) { return h('li', { key: idx }, i.message); }))));
+      };
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+        hard.length ? render(hard, 'hard', h(IcWarn), '宿主不会识别这个技能（保存 SKILL.md 后仍会被忽略，直到以下问题修复）') : null,
+        soft.length ? render(soft, 'soft', h(IcInfo), '建议检查') : null);
+    }
+
+    // ── 文件树 ───────────────────────────────────────────────────
+
+    /** 把扁平路径列表拼成树；每层排序：SKILL.md → 目录 → 文件，各自字母序。 */
+    function buildTree(entries) {
+      const root = { name: '', path: '', type: 'dir', children: new Map() };
+      const ensureDir = function (path, name) {
+        const segs = path.split('/');
+        let node = root;
+        let acc = '';
+        for (let i = 0; i < segs.length; i++) {
+          acc = acc ? acc + '/' + segs[i] : segs[i];
+          if (!node.children.has(segs[i])) {
+            node.children.set(segs[i], { name: segs[i], path: acc, type: 'dir', children: new Map() });
+          }
+          node = node.children.get(segs[i]);
+        }
+        return node;
+      };
+      for (const e of entries) {
+        const segs = e.path.split('/');
+        const parent = segs.length > 1 ? ensureDir(segs.slice(0, -1).join('/')) : root;
+        const name = segs[segs.length - 1];
+        if (e.type === 'dir') {
+          const existing = parent.children.get(name);
+          const node = existing || { name: name, path: e.path, type: 'dir', children: new Map() };
+          node.symlink = !!e.symlink;
+          node.external = !!e.external;
+          parent.children.set(name, node);
+        } else {
+          parent.children.set(name, {
+            name: name, path: e.path, type: 'file', size: e.size, mtime: e.mtime,
+            executable: !!e.executable, symlink: !!e.symlink, external: !!e.external, broken: !!e.broken,
+          });
+        }
+      }
+      const sortLevel = function (node) {
+        if (node.type === 'file') return;
+        const kids = Array.from(node.children.values());
+        kids.sort(function (a, b) {
+          const rank = function (n) { return n.path === 'SKILL.md' ? 0 : n.type === 'dir' ? 1 : 2; };
+          const ra = rank(a); const rb = rank(b);
+          if (ra !== rb) return ra - rb;
+          return a.name.localeCompare(b.name, undefined, { numeric: true });
+        });
+        node.children = kids;
+        kids.forEach(sortLevel);
+      };
+      sortLevel(root);
+      return root;
+    }
+
+    function countFiles(node) {
+      if (node.type === 'file') return 1;
+      let n = 0;
+      for (const c of node.children) n += countFiles(c);
+      return n;
+    }
+
+    // ── 技能工作台（查看 / 创建 同一页面，按模式开关功能）─────────
+
+    /**
+     * props:
+     *   mode: 'edit' | 'create'
+     *   skill（edit）：列表项；writable / format / issues 都从这里读
+     *   onBack, onToast, toast
+     *   onSkillChanged()：SKILL.md / 结构变化后让父级刷新列表
+     *   onCreated(name)（create）：创建成功后父级选中并切到 edit 模式
+     *   pendingDelete / onRequestDelete / onCancelDelete / onConfirmDelete（edit）
+     */
+    function SkillWorkbench(props) {
+      const isCreate = props.mode === 'create';
+      const skill = props.skill || null;
+      const directory = skill ? skill.directory : 'dsh';
+      const name = skill ? skill.name : '';
+      const writable = !isCreate && !!skill.writable;
+      const isFlat = !isCreate && skill.format === 'flat';
+      const canEditFiles = writable && !isFlat;    // 目录束才有附属文件可管
+      const readOnly = !isCreate && !skill.writable;
+      const onToast = props.onToast;
+      const onSkillChanged = props.onSkillChanged;
+
+      // 刷新计数器：文件操作后让树 / 当前文件重新加载
+      const [treeSeq, setTreeSeq] = useState(0);
+      const [fileSeq, setFileSeq] = useState(0);
+
+      // ── create 模式状态 ──
+      const [newName, setNewName] = useState('');
+      const [newTouched, setNewTouched] = useState(false);
+      const [newRaw, setNewRaw] = useState(function () { return skillTemplate(''); });
+      const [rawTouched, setRawTouched] = useState(false);
+      const [creating, setCreating] = useState(false);
+      const newNameTrim = newName.trim();
+      const nameOk = SM_NAME_RE.test(newNameTrim);
+
+      const onNewNameChange = function (e) {
+        const next = e.target.value;
+        const prev = newNameTrim;
+        setNewName(next);
+        // 用户没手改过正文时，模板里的 name / 标题跟着目录名走
+        if (!rawTouched) setNewRaw(skillTemplate(next.trim()));
+        void prev;
+      };
+
+      // ── edit 模式状态 ──
+      const [tree, setTree] = useState(null);           // { entries, ignored, truncated }
+      const [treeLoading, setTreeLoading] = useState(false);
+      const [collapsed, setCollapsed] = useState({});
+      const [selected, setSelected] = useState('SKILL.md');
+      const [file, setFile] = useState(null);           // GET file 快照
+      const [fileStatus, setFileStatus] = useState(isCreate ? 'ready' : 'loading'); // loading | ready | error
+      const [fileError, setFileError] = useState('');
+      const [drafts, setDrafts] = useState({});         // path -> 未保存正文
+      const [editing, setEditing] = useState({});       // path -> true
+      const [saving, setSaving] = useState(false);
+      const [conflict, setConflict] = useState(null);   // 409 载荷 { error, current }
+      const [leaveAsk, setLeaveAsk] = useState(false);
+      const [dialog, setDialog] = useState(null);       // { kind, path? }
+      const [confirmDelete, setConfirmDelete] = useState(null); // { path, recursive }
+      const [uploadAsk, setUploadAsk] = useState(null);  // { files, targetDir, names } 同名文件待用户决定
+      const [dragOver, setDragOver] = useState(false);
+      const [copied, setCopied] = useState(false);
+      const uploadRef = useRef(null);
+      const mountedRef = useRef(true);
+      useEffect(function () {
+        mountedRef.current = true;
+        return function () { mountedRef.current = false; };
+      }, []);
+
+      const isEditing = !!editing[selected];
+      const draft = drafts[selected];
+      const currentContent = file && file.kind === 'text' ? file.content : '';
+      const dirty = isEditing && typeof draft === 'string' && draft !== currentContent;
+      const anyDirty = Object.keys(drafts).some(function (p) {
+        return typeof drafts[p] === 'string' && drafts[p] !== null;
+      });
+      const treeRoot = useMemo(function () { return tree ? buildTree(tree.entries || []) : null; }, [tree]);
+      const selectedNode = useMemo(function () {
+        if (!treeRoot || !selected) return null;
+        const segs = selected.split('/');
+        let node = treeRoot;
+        for (let i = 0; i < segs.length; i++) {
+          node = node.children.find(function (c) { return c.name === segs[i]; });
+          if (!node) return null;
+        }
+        return node;
+      }, [treeRoot, selected]);
+
+      // ── 加载：树 / 当前文件 ──
+      const loadTree = useCallback(async function () {
+        if (isCreate) return;
+        setTreeLoading(true);
+        try {
+          const r = await SM_API.files(directory, name);
+          if (!mountedRef.current) return;
+          if (r.ok && r.data && r.data.ok) setTree(r.data);
+          else throw new Error(smError(r, '加载文件树失败'));
+        } catch (e) {
+          if (mountedRef.current) onToast('加载文件树失败: ' + (e.message || e), 'error');
+        }
+        if (mountedRef.current) setTreeLoading(false);
+      }, [isCreate, directory, name, onToast]);
+
+      useEffect(function () { void loadTree(); }, [loadTree, treeSeq]);
+
+      useEffect(function () {
+        if (isCreate) return;
+        let cancelled = false;
+        setFileStatus('loading');
+        setFileError('');
+        setConflict(null);
+        SM_API.file(directory, name, selected).then(function (r) {
+          if (cancelled) return;
+          if (!r.ok || !r.data || r.data.ok === false) {
+            setFile(null);
+            setFileStatus('error');
+            setFileError(smError(r, '读取失败'));
+            return;
+          }
+          setFile(r.data);
+          setFileStatus('ready');
+        }).catch(function (e) {
+          if (cancelled) return;
+          setFile(null);
+          setFileStatus('error');
+          setFileError(e.message || String(e));
+        });
+        return function () { cancelled = true; };
+      }, [isCreate, directory, name, selected, fileSeq]);
+
+      // 有未保存草稿时拦截刷新 / 关闭页面
+      useEffect(function () {
+        const onBeforeUnload = function (e) {
+          if (!anyDirty) return;
+          e.preventDefault();
+          e.returnValue = '';
+        };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return function () { window.removeEventListener('beforeunload', onBeforeUnload); };
+      }, [anyDirty]);
+
+      const expandParents = function (path) {
+        setCollapsed(function (prev) {
+          const next = Object.assign({}, prev);
+          let d = dirName(path);
+          while (d) { delete next[d]; d = dirName(d); }
+          return next;
+        });
+      };
+
+      // ── 保存（edit 模式） ──
+      // mode: 'check' = 带 revision 校验（默认）| 'force' = 覆盖外部修改 | 'recreate' = 文件被删后用草稿重建
+      const save = useCallback(async function (mode) {
+        mode = mode || 'check';
+        if (saving || !file || file.kind !== 'text' || typeof draft !== 'string') return;
+        if (mode === 'check' && (conflict || !dirty)) return;
+        setSaving(true);
+        try {
+          const expected = mode === 'force' ? undefined : mode === 'recreate' ? null : file.revision;
+          const r = await SM_API.save(directory, name, selected, draft, expected);
+          if (!mountedRef.current) return;
+          if (r.status === 409) { setConflict(r.data || { error: 'conflict' }); return; }
+          if (!r.ok || !r.data || !r.data.ok) throw new Error(smError(r, '保存失败'));
+          const fresh = await SM_API.file(directory, name, selected);
+          setFile(fresh.ok && fresh.data && fresh.data.ok ? fresh.data : Object.assign({}, file, {
+            content: draft, revision: r.data.revision, size: r.data.size, mtime: r.data.mtime, executable: r.data.executable,
+          }));
+          setDrafts(function (prev) { const next = Object.assign({}, prev); delete next[selected]; return next; });
+          setEditing(function (prev) { const next = Object.assign({}, prev); delete next[selected]; return next; });
+          setConflict(null);
+          onToast(selected === 'SKILL.md' ? '已保存 SKILL.md · 宿主下次查找技能即生效' : '已保存 ' + selected);
+          setTreeSeq(function (n) { return n + 1; });
+          if (selected === 'SKILL.md') onSkillChanged();
+        } catch (e) {
+          if (mountedRef.current) onToast('保存失败: ' + (e.message || e), 'error');
+        } finally {
+          if (mountedRef.current) setSaving(false);
+        }
+      }, [saving, file, draft, conflict, dirty, directory, name, selected, onToast, onSkillChanged]);
+
+      const revert = function () {
+        setDrafts(function (prev) { const next = Object.assign({}, prev); delete next[selected]; return next; });
+        setEditing(function (prev) { const next = Object.assign({}, prev); delete next[selected]; return next; });
+        setConflict(null);
+      };
+
+      const onDraftChange = function (e) {
+        const next = e.target.value;
+        setConflict(null);
+        setDrafts(function (prev) {
+          const n = Object.assign({}, prev);
+          n[selected] = next === currentContent ? null : next;
+          return n;
+        });
+      };
+
+      const onKeyDown = function (e) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 's') {
+          e.preventDefault();
+          void save('check');
+          return;
+        }
+        // 有选区时 Tab 在选区处插入制表符（缩进多行）；光标折叠时放行
+        if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+          && e.target && e.target.selectionStart !== e.target.selectionEnd) {
+          const ta = e.target;
+          const start = ta.selectionStart;
+          const end = ta.selectionEnd;
+          const next = ta.value.slice(0, start) + '\t' + ta.value.slice(end);
+          e.preventDefault();
+          onDraftChange({ target: { value: next } });
+          requestAnimationFrame(function () { ta.selectionStart = ta.selectionEnd = start + 1; });
+        }
+      };
+
+      // ── 创建（create 模式） ──
+      const handleCreate = useCallback(async function () {
+        setNewTouched(true);
+        if (!nameOk || creating) return;
+        setCreating(true);
+        try {
+          const r = await SM_API.add({ name: newNameTrim, raw: newRaw });
+          if (!mountedRef.current) return;
+          if (!r.ok || !r.data || !r.data.ok) throw new Error(smError(r, '创建失败'));
+          onToast('已创建技能「' + r.data.name + '」，可以继续添加脚本与引用文件');
+          props.onCreated(r.data.name);
+        } catch (e) {
+          if (mountedRef.current) onToast('创建失败: ' + (e.message || e), 'error');
+        } finally {
+          if (mountedRef.current) setCreating(false);
+        }
+      }, [nameOk, creating, newNameTrim, newRaw, onToast, props.onCreated]);
+
+      // ── 文件操作（edit 模式，仅可写目录束） ──
+      const afterMutation = function (selectPath, editIt) {
+        setTreeSeq(function (n) { return n + 1; });
+        if (selectPath) {
+          expandParents(selectPath);
+          setSelected(selectPath);
+          setFileSeq(function (n) { return n + 1; });
+          if (editIt) setEditing(function (prev) { return Object.assign({}, prev, { [selectPath]: true }); });
+        }
+        props.onSkillChanged();
+      };
+
+      const handleNewFile = async function (path, executable) {
+        const r = await SM_API.save(directory, name, path, '', null, executable || undefined);
+        if (r.status === 409) throw new Error('已存在同名文件：' + path);
+        if (!r.ok || !r.data || !r.data.ok) throw new Error(smError(r, '新建失败'));
+        setDialog(null);
+        setDrafts(function (prev) { return Object.assign({}, prev, { [path]: '' }); });
+        afterMutation(path, true);
+      };
+
+      const handleNewDir = async function (path) {
+        const r = await SM_API.mkdir(directory, name, path);
+        if (r.status === 409) throw new Error('已存在：' + path);
+        if (!r.ok || !r.data || !r.data.ok) throw new Error(smError(r, '新建目录失败'));
+        setDialog(null);
+        afterMutation(path, false);
+      };
+
+      const handleRename = async function (from, to) {
+        const r = await SM_API.move(directory, name, from, to);
+        if (r.status === 409) throw new Error('目标已存在：' + to);
+        if (!r.ok || !r.data || !r.data.ok) throw new Error(smError(r, '重命名失败'));
+        setDialog(null);
+        const wasSelected = selected === from || selected.startsWith(from + '/');
+        const nextSel = wasSelected ? to + selected.slice(from.length) : selected;
+        setDrafts(function (prev) {
+          const next = {};
+          for (const k of Object.keys(prev)) next[k === from || k.startsWith(from + '/') ? to + k.slice(from.length) : k] = prev[k];
+          return next;
+        });
+        setEditing(function (prev) {
+          const next = {};
+          for (const k of Object.keys(prev)) next[k === from || k.startsWith(from + '/') ? to + k.slice(from.length) : k] = prev[k];
+          return next;
+        });
+        afterMutation(nextSel, false);
+      };
+
+      const handleDeleteEntry = async function (path, recursive) {
+        const r = await SM_API.deleteFile(directory, name, path, recursive);
+        if (r.status === 409 && r.data && r.data.error === 'not-empty') {
+          setConfirmDelete({ path: path, recursive: true });
+          return;
+        }
+        if (!r.ok || !r.data || !r.data.ok) {
+          setConfirmDelete(null);
+          props.onToast('删除失败: ' + smError(r, ''), 'error');
+          return;
+        }
+        setConfirmDelete(null);
+        const wasUnder = selected === path || selected.startsWith(path + '/');
+        if (wasUnder) setSelected('SKILL.md');
+        afterMutation(null, false);
+        props.onToast('已删除 ' + path);
+      };
+
+      const handleChmod = async function (path, executable) {
+        const r = await SM_API.chmod(directory, name, path, executable);
+        if (!r.ok || !r.data || !r.data.ok) { props.onToast('设置失败: ' + smError(r, ''), 'error'); return; }
+        setFile(function (f) { return f ? Object.assign({}, f, { executable: executable }) : f; });
+        setTreeSeq(function (n) { return n + 1; });
+      };
+
+      /**
+       * 上传：默认不覆盖已存在文件（expectedRevision:null → 409 exists）；
+       * 有同名文件时先弹窗，让用户选「跳过已存在」或「全部覆盖」（覆盖 = 不带 revision）。
+       */
+      const handleUpload = async function (fileList, targetDir, decision) {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+        if (!decision) {
+          const known = (tree && tree.entries) || [];
+          const clash = files.filter(function (f) {
+            const p = joinPath(targetDir || '', f.name);
+            return known.some(function (e) { return e.type === 'file' && e.path === p; });
+          });
+          if (clash.length > 0) { setUploadAsk({ files: files, targetDir: targetDir, names: clash.map(function (f) { return f.name; }) }); return; }
+        }
+        const overwrite = decision === 'overwrite';
+        if (decision) setUploadAsk(null);
+        let done = 0; let failed = 0; let lastErr = '';
+        for (const f of files) {
+          if (f.size > UPLOAD_MAX_BYTES) { failed++; lastErr = f.name + ' 超过 32 MiB'; continue; }
+          try {
+            const buf = await f.arrayBuffer();
+            const path = joinPath(targetDir || '', f.name);
+            if (!overwrite && ((tree && tree.entries) || []).some(function (e) { return e.type === 'file' && e.path === path; })) continue; // 跳过已存在
+            const r = await SM_API.upload(directory, name, path, arrayBufferToBase64(buf), isScriptPath(f.name), overwrite ? undefined : null);
+            if (r.status === 409) { failed++; lastErr = f.name + ' 已存在'; continue; }
+            if (!r.ok || !r.data || !r.data.ok) { failed++; lastErr = f.name + ': ' + smError(r, ''); continue; }
+            done++;
+          } catch (e) {
+            failed++; lastErr = f.name + ': ' + (e.message || e);
+          }
+        }
+        const first = files[0];
+        const skipped = files.length - done - failed;
+        if (done > 0) afterMutation(joinPath(targetDir || '', first.name), false);
+        if (failed) props.onToast('上传 ' + done + ' 个，失败 ' + failed + ' 个（' + lastErr + '）', 'error');
+        else props.onToast('已上传 ' + done + ' 个文件到 ' + (targetDir || '技能根目录') + (skipped > 0 ? '，跳过 ' + skipped + ' 个已存在' : ''));
+      };
+
+      const handleConvert = async function () {
+        const r = await SM_API.convert(directory, name);
+        if (!r.ok || !r.data || !r.data.ok) { props.onToast('转换失败: ' + smError(r, ''), 'error'); return; }
+        props.onToast('已转换为目录束，现在可以添加脚本与引用文件');
+        props.onSkillChanged();
+        setTreeSeq(function (n) { return n + 1; });
+        setFileSeq(function (n) { return n + 1; });
+      };
+
+      // ── 导航 ──
+      const requestBack = function () {
+        if (anyDirty) { setLeaveAsk(true); return; }
+        props.onBack();
+      };
+
+      const selectPath = function (path, isDir) {
+        if (path === selected) return;
+        setSelected(path);
+        setConflict(null);
+        if (!isDir) setFileSeq(function (n) { return n + 1; });
+      };
+
+      const copyContent = async function () {
+        try {
+          await navigator.clipboard.writeText(typeof draft === 'string' && isEditing ? draft : currentContent);
           setCopied(true);
           setTimeout(function () { setCopied(false); }, 1600);
         } catch (e) {
@@ -351,140 +1042,370 @@ window.__ModuleLoader__.load({
         }
       };
 
-      return h(SmPage, { fill: true, toast: props.toast },
-        h(SmPageHead, {
-          onBack: props.onBack,
-          title: s.name, sub: '技能详情',
-        },
-          confirming
-            ? h('div', { className: 'sm-confirm-inline' },
-                h('button', { className: 'sm-btn sm-btn-ghost', onClick: props.onCancelDelete }, '取消'),
-                h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: props.onConfirmDelete }, h(IcTrash), '确认删除'))
-            : h('button', { className: 'sm-btn sm-btn-danger', onClick: props.onRequestDelete, title: '删除技能' }, h(IcTrash), '删除技能')),
-        h('div', { className: 'sm-hero sm-hero-compact' },
-          h('div', { className: 'sm-hero-desc' }, s.description || '（无描述）'),
-          h('div', { className: 'sm-meta' },
-            h('span', { className: 'sm-chip sm-chip-idle' }, writable ? 'DSH 技能目录' : 'Agent 技能目录'),
-            h('span', { className: 'sm-chip sm-chip-idle' }, s.format === 'bundle' ? '目录束' : '单文件'),
-            h('span', { className: 'sm-path' }, s.source))),
-        h('div', { className: 'sm-code sm-code-fill' },
-          h('div', { className: 'sm-code-head' },
-            h('span', { className: 'sm-code-dot' }),
-            h('span', { className: 'sm-code-name' }, 'SKILL.md'),
-            h('span', { style: { flex: '1' } }),
-            h('button', { className: 'sm-copy', onClick: copyBody },
-              copied ? h(IcCheck) : h(IcCopy), copied ? '已复制' : '复制')),
-          h('pre', { className: 'sm-pre sm-pre-fill' }, s.body || '（空）')));
-    }
-
-    // ── Manual create view ──────────────────────────────────────
-
-    const SM_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-    function ManualCreateView(props) {
-      var [name, setName] = useState('');
-      var [description, setDescription] = useState('');
-      var [body, setBody] = useState('');
-      var [creating, setCreating] = useState(false);
-      var [touched, setTouched] = useState(false);
-
-      var nameOk = SM_NAME_RE.test(name.trim());
-
-      var handleSubmit = async function (e) {
-        e.preventDefault();
-        setTouched(true);
-        if (!name.trim() || !nameOk) return;
-        setCreating(true);
-        try {
-          var result = await SM_API.add(name.trim(), description.trim(), body.trim());
-          if (result.ok) {
-            props.onToast('已添加技能 "' + result.name + '"');
-            props.onDone();
-          } else {
-            props.onToast('添加失败: ' + result.error, 'error');
-          }
-        } catch (err) {
-          props.onToast('添加失败: ' + err.message, 'error');
-        }
-        setCreating(false);
+      // ── 渲染：文件树 ──
+      const renderTree = function (node, depth) {
+        return node.children.map(function (child) {
+          const isDir = child.type === 'dir';
+          const isOn = selected === child.path;
+          const isOpen = !collapsed[child.path];
+          const hasDraft = typeof drafts[child.path] === 'string' && drafts[child.path] !== null;
+          return h('div', { key: child.path },
+            h('div', {
+              className: 'sm-wb-row' + (isOn ? ' sm-wb-row-on' : '') + (child.path === 'SKILL.md' ? ' sm-wb-row-skill' : ''),
+              style: { paddingLeft: (8 + depth * 14) + 'px' },
+              title: child.external ? '符号链接指向技能目录之外，不可读' : child.broken ? '断开的符号链接' : child.path,
+              onClick: function () {
+                if (isDir) {
+                  setCollapsed(function (prev) { const n = Object.assign({}, prev); if (n[child.path]) delete n[child.path]; else n[child.path] = true; return n; });
+                  selectPath(child.path, true);
+                } else if (child.external || child.broken) {
+                  props.onToast(child.external ? '该符号链接指向技能目录之外，不予读取' : '断开的符号链接', 'error');
+                } else {
+                  selectPath(child.path, false);
+                }
+              },
+            },
+              isDir
+                ? h('span', { className: 'sm-wb-chevron' + (isOpen ? ' sm-wb-chevron-open' : '') }, h(IcTreeChevron))
+                : h(FileIcon, { path: child.path }),
+              h('span', { className: 'sm-wb-row-name' }, child.name),
+              child.external ? h(IcLink) : null,
+              hasDraft ? h('span', { className: 'sm-wb-dirty', title: '有未保存修改' }) : null,
+              child.executable ? h('span', { className: 'sm-wb-ext', title: '可执行' }, 'x') : null,
+              isDir
+                ? h('span', { className: 'sm-wb-row-size' }, String(countFiles(child)))
+                : h('span', { className: 'sm-wb-row-size' }, fmtBytes(child.size)),
+              h('span', { className: 'sm-wb-row-act' },
+                isDir || child.external || child.broken ? null : h('button', {
+                  className: 'sm-wb-act', title: '下载', onClick: function (e) { e.stopPropagation(); triggerDownload(SM_API.rawUrl(directory, name, child.path, true), child.name); },
+                }, h(IcDownload)),
+                writable && child.path !== 'SKILL.md'
+                  ? h('span', { style: { display: 'contents' } },
+                      h('button', {
+                        className: 'sm-wb-act', title: '重命名 / 移动', onClick: function (e) { e.stopPropagation(); setDialog({ kind: 'rename', path: child.path }); },
+                      }, h(IcEdit)),
+                      h('button', {
+                        className: 'sm-wb-act sm-wb-act-danger', title: '删除',
+                        onClick: function (e) { e.stopPropagation(); setConfirmDelete({ path: child.path, recursive: false }); },
+                      }, h(IcTrash)))
+                  : null)),
+            isDir && isOpen ? renderTree(child, depth + 1) : null);
+        });
       };
 
-      return h(SmPage, { fill: true, toast: props.toast },
-        h(SmPageHead, {
-          onBack: props.onBack,
-          title: '创建技能', sub: '保存到 DSH 技能目录 · 写完即可被新会话使用',
-        }),
-        h('form', { className: 'sm-form sm-form-fill', onSubmit: handleSubmit },
-          h('div', { className: 'sm-field' },
-            h('label', { className: 'sm-label' }, '技能名称',
-              h('span', { className: 'sm-label-hint' }, 'kebab-case · 用作目录名')),
+      const fileEntries = ((tree && tree.entries) || []).filter(function (e) { return e.type === 'file'; });
+      const totalBytes = fileEntries.reduce(function (n, e) { return n + (e.size || 0); }, 0);
+      const treeFooter = !canEditFiles
+        ? null
+        : h('div', { className: 'sm-wb-tree-foot' },
+            h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: function () { setDialog({ kind: 'new-file', dir: selectedNode && selectedNode.type === 'dir' ? selectedNode.path : '' }); } }, h(IcNewFile), '新建文件'),
+            h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: function () { if (uploadRef.current) uploadRef.current.click(); } }, h(IcUpload), '上传'),
+            h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: function () { setDialog({ kind: 'new-dir', dir: selectedNode && selectedNode.type === 'dir' ? selectedNode.path : '' }); } }, h(IcNewFolder), '目录'),
             h('input', {
-              className: 'sm-input',
-              type: 'text', placeholder: 'my-skill', autoFocus: true,
-              value: name,
-              onChange: function (e) { setName(e.target.value); },
-            }),
-            touched && !nameOk
-              ? h('div', { className: 'sm-field-err' }, !name.trim() ? '技能名称不能为空' : '仅限小写字母、数字与连字符')
-              : null),
-          h('div', { className: 'sm-field' },
-            h('label', { className: 'sm-label' }, '技能描述',
-              h('span', { className: 'sm-label-hint' }, '可选 · 多行')),
-            h('textarea', {
-              className: 'sm-input sm-textarea-desc',
-              rows: 2,
-              placeholder: '说明这个技能做什么、什么时候该用它…',
-              value: description,
-              onChange: function (e) { setDescription(e.target.value); },
-            })),
-          h('div', { className: 'sm-field', style: { flex: '1', minHeight: '0', display: 'flex', flexDirection: 'column', marginBottom: '14px' } },
-            h('label', { className: 'sm-label' }, '正文',
-              h('span', { className: 'sm-label-hint' }, 'Markdown · 名称与描述会自动写入文件头，无需重复填写')),
-            h('textarea', {
-              className: 'sm-textarea sm-textarea-fill',
-              placeholder: '# My Skill\n\n在这里写技能的正文内容…\n\n名称和描述由上方表单自动生成 frontmatter，请勿再写 --- 包裹的元数据。',
-              value: body,
-              onChange: function (e) { setBody(e.target.value); },
-            })),
-          h('div', { className: 'sm-foot' },
-            h('div', { className: 'sm-foot-hint' }, '技能将保存到 DSH 技能目录（~/.dsh/skills），保存后立即可被新会话使用。'),
-            h('button', { type: 'button', className: 'sm-btn sm-btn-ghost', onClick: props.onBack }, '取消'),
-            h('button', {
-              type: 'submit', className: 'sm-btn sm-btn-primary',
-              disabled: creating || !name.trim() || !nameOk,
+              ref: uploadRef, type: 'file', multiple: true, style: { display: 'none' },
+              onChange: function (e) { void handleUpload(e.target.files, selectedNode && selectedNode.type === 'dir' ? selectedNode.path : ''); e.target.value = ''; },
+            }));
+
+      // ── 渲染：内容区 ──
+      let contentBody;
+      let footBar = null;
+      if (isCreate) {
+        contentBody = h('textarea', {
+          className: 'sm-wb-editor', value: newRaw, spellCheck: false, 'aria-label': 'SKILL.md',
+          onChange: function (e) { setNewRaw(e.target.value); setRawTouched(true); },
+          onKeyDown: function (e) {
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 's') { e.preventDefault(); void handleCreate(); }
+          },
+        });
+        footBar = h('div', { className: 'sm-wb-foot' },
+          h('span', { className: 'sm-wb-status' }, 'frontmatter 的 name 会随上方目录名同步；description 必填，否则宿主会忽略这个技能'),
+          h('button', { className: 'sm-btn sm-btn-primary', disabled: creating || !nameOk, onClick: handleCreate },
+            creating ? h('span', { className: 'sm-spin' }) : h(IcPlus), creating ? '创建中…' : '创建技能'));
+      } else if (fileStatus === 'loading') {
+        contentBody = h('div', { className: 'sm-wb-center' }, h('span', { className: 'sm-spin' }), '读取中…');
+      } else if (fileStatus === 'error') {
+        contentBody = h('div', { className: 'sm-wb-center' },
+          h(IcWarn), h('div', { className: 'sm-wb-center-title' }, '无法读取'), h('div', { className: 'sm-wb-center-sub' }, fileError));
+      } else if (!file) {
+        contentBody = null;
+      } else if (file.kind === 'directory') {
+        const kids = (selectedNode && selectedNode.children) || [];
+        contentBody = h('div', { className: 'sm-wb-center' },
+          h(IcFolder, null),
+          h('div', { className: 'sm-wb-center-title' }, selected + '/'),
+          h('div', { className: 'sm-wb-center-sub' }, '文件夹 · ' + kids.length + ' 项 · ' + countFiles(selectedNode || { type: 'dir', children: [] }) + ' 个文件'),
+          canEditFiles
+            ? h('div', { className: 'sm-wb-center-actions' },
+                h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: function () { setDialog({ kind: 'new-file', dir: selected }); } }, h(IcNewFile), '在这里新建文件'),
+                h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: function () { if (uploadRef.current) uploadRef.current.click(); } }, h(IcUpload), '上传到这里'))
+            : null);
+      } else if (file.kind === 'text') {
+        if (isEditing) {
+          contentBody = h('textarea', {
+            className: 'sm-wb-editor', value: typeof draft === 'string' ? draft : currentContent,
+            onChange: onDraftChange, onKeyDown: onKeyDown, spellCheck: false,
+            'aria-label': selected, readOnly: saving,
+          });
+        } else {
+          const text = currentContent;
+          const lines = text.split('\n');
+          const truncated = lines.length > MAX_RENDER_LINES;
+          const shown = truncated ? lines.slice(0, MAX_RENDER_LINES) : lines;
+          const numbers = new Array(shown.length);
+          for (let i = 0; i < shown.length; i++) numbers[i] = String(i + 1);
+          contentBody = h('div', null,
+            h('div', { className: 'sm-wb-pre-wrap' },
+              h('div', { className: 'sm-wb-gutter' }, numbers.join('\n')),
+              h('div', { className: 'sm-wb-pre' }, shown.join('\n'))),
+            truncated ? h('div', { className: 'sm-wb-pre-note' }, '… 仅显示前 ' + MAX_RENDER_LINES + ' 行，共 ' + lines.length + ' 行') : null);
+        }
+      } else if (file.kind === 'image') {
+        contentBody = h('img', {
+          className: 'sm-wb-img', alt: selected, draggable: false,
+          src: SM_API.rawUrl(directory, name, selected, false),
+        });
+      } else {
+        contentBody = h('div', { className: 'sm-wb-center' },
+          h(IcFile, null),
+          h('div', { className: 'sm-wb-center-title' }, file.tooLarge ? '文件过大' : '二进制文件'),
+          h('div', { className: 'sm-wb-center-sub' }, file.tooLarge
+            ? fmtBytes(file.size) + ' · 超过 1 MiB 预览上限，下载后查看'
+            : (file.mime || 'application/octet-stream') + ' · ' + fmtBytes(file.size) + ' · 下载后查看'),
+          h('div', { className: 'sm-wb-center-actions' },
+            h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: function () { triggerDownload(SM_API.rawUrl(directory, name, selected, true)); } }, h(IcDownload), '下载')));
+      }
+
+      // ── 渲染：内容区头部 / 底栏 ──
+      const headActions = [];
+      if (!isCreate && file && file.kind !== 'directory') {
+        if (file.kind === 'text') {
+          headActions.push(h('button', {
+            key: 'copy', className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: copyContent, disabled: saving,
+          }, copied ? h(IcCheck) : h(IcCopy), copied ? '已复制' : '复制'));
+        }
+        headActions.push(h('button', {
+          key: 'dl', className: 'sm-btn sm-btn-ghost sm-btn-sm',
+          onClick: function () { triggerDownload(SM_API.rawUrl(directory, name, selected, true), baseName(selected)); },
+        }, h(IcDownload), '下载'));
+        if (writable && file.kind === 'text' && !file.tooLarge) {
+          headActions.push(isEditing
+            ? h('button', { key: 'edit', className: 'sm-btn sm-btn-ghost sm-btn-sm', disabled: saving || dirty, title: dirty ? '请先保存或放弃修改' : '', onClick: function () { setEditing(function (prev) { const n = Object.assign({}, prev); delete n[selected]; return n; }); } }, '完成编辑')
+            : h('button', { key: 'edit', className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: function () { setEditing(function (prev) { return Object.assign({}, prev, { [selected]: true }); }); } }, h(IcEdit), '编辑'));
+        }
+        if (writable && file.kind !== 'image') {
+          headActions.push(h('button', {
+            key: 'x', className: 'sm-btn sm-btn-ghost sm-btn-sm', title: file.executable ? '点击取消可执行' : '设为可执行（chmod +x）',
+            onClick: function () { void handleChmod(selected, !file.executable); },
+          }, h('span', { className: 'sm-wb-act sm-wb-act-on', style: { width: 'auto', height: 'auto', padding: '0 2px', color: file.executable ? 'var(--dsw-alias-brand-primary)' : undefined } }, h(IcBolt)), file.executable ? '可执行' : '不可执行'));
+        }
+      }
+
+      const mainHead = h('div', { className: 'sm-wb-main-head' },
+        h('span', { className: 'sm-wb-main-path' }, isCreate ? 'SKILL.md' : (selected || '')),
+        !isCreate && file
+          ? h('span', { className: 'sm-wb-main-meta' },
+              file.kind !== 'directory' ? h('span', null, fmtBytes(file.size)) : null,
+              file.mtime ? h('span', null, fmtTime(file.mtime)) : null,
+              file.external ? h('span', { className: 'sm-chip sm-chip-warn' }, h(IcLink), '外部链接') : null)
+          : null,
+        h('span', { className: 'sm-wb-main-act' }, headActions));
+
+      if (!isCreate && isEditing && file && file.kind === 'text') {
+        footBar = h('div', { className: 'sm-wb-foot' },
+          h('span', { className: 'sm-wb-status', 'data-dirty': dirty || undefined },
+            dirty ? h('span', { className: 'sm-wb-dirty' }) : null,
+            conflict ? '存在冲突，请在上方选择' : dirty ? '未保存 · Ctrl/⌘+S 保存' : '与磁盘一致'),
+          h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', disabled: saving || !dirty, onClick: revert }, '放弃修改'),
+          h('button', { className: 'sm-btn sm-btn-primary sm-btn-sm', disabled: saving || !dirty || !!conflict, onClick: function () { void save('check'); } },
+            saving ? h('span', { className: 'sm-spin' }) : null, saving ? '保存中…' : '保存'));
+      }
+
+      const conflictBar = conflict
+        ? h('div', { className: 'sm-wb-conflict', role: 'alert' },
+            h('div', null, h('b', null, conflict.error === 'exists' ? '磁盘上已经存在这个文件' : conflict.error === 'gone' ? '磁盘上的文件已被删除' : '文件在编辑期间被外部修改'),
+              conflict.current ? '（' + fmtBytes(conflict.current.size) + (conflict.current.mtime ? ' · ' + fmtTime(conflict.current.mtime) : '') + '）' : ''),
+            h('div', { className: 'sm-wb-conflict-actions' },
+              h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', disabled: saving, onClick: function () { revert(); setFileSeq(function (n) { return n + 1; }); } }, '重新加载（放弃草稿）'),
+              conflict.error === 'conflict'
+                ? h('button', { className: 'sm-btn sm-btn-danger-solid sm-btn-sm', disabled: saving, onClick: function () { void save('force'); } }, '仍要保存（覆盖外部修改）')
+                : null,
+              conflict.error === 'gone'
+                ? h('button', { className: 'sm-btn sm-btn-primary sm-btn-sm', disabled: saving, onClick: function () { void save('recreate'); } }, '用当前内容重新创建')
+                : null))
+        : null;
+
+      // ── 渲染：左栏 ──
+      let treePane;
+      if (isCreate) {
+        treePane = h('div', { className: 'sm-wb-tree' },
+          h('div', { className: 'sm-wb-tree-head' }, h(IcFolder), h('span', { className: 'sm-wb-tree-head-name' }, newNameTrim || '<目录名>'), h('span', { className: 'sm-count' }, '1')),
+          h('div', { className: 'sm-wb-tree-scroll' },
+            h('div', { className: 'sm-wb-row sm-wb-row-on sm-wb-row-skill', style: { paddingLeft: '8px' } }, h(IcSkillMd), h('span', { className: 'sm-wb-row-name' }, 'SKILL.md')),
+            h('div', { className: 'sm-wb-row', style: { paddingLeft: '8px', cursor: 'default', opacity: '.55' } }, h(IcFolder), h('span', { className: 'sm-wb-row-name' }, 'scripts/'), h('span', { className: 'sm-wb-row-size' }, '创建后')),
+            h('div', { className: 'sm-wb-row', style: { paddingLeft: '8px', cursor: 'default', opacity: '.55' } }, h(IcFolder), h('span', { className: 'sm-wb-row-name' }, 'references/'), h('span', { className: 'sm-wb-row-size' }, '创建后')),
+            h('div', { className: 'sm-wb-row', style: { paddingLeft: '8px', cursor: 'default', opacity: '.55' } }, h(IcFolder), h('span', { className: 'sm-wb-row-name' }, 'assets/'), h('span', { className: 'sm-wb-row-size' }, '创建后'))),
+          h('div', { className: 'sm-wb-tree-hint' }, '技能不止一个 SKILL.md：脚本放 ', h('b', null, 'scripts/'), '，按需阅读的材料放 ', h('b', null, 'references/'), '，图片等资源放 ', h('b', null, 'assets/'), '。SKILL.md 用相对路径引用它们，模型用到时才读取 / 执行。'));
+      } else {
+        const ignored = (tree && tree.ignored) || [];
+        treePane = h('div', { className: 'sm-wb-tree' },
+          h('div', { className: 'sm-wb-tree-head' },
+            h(IcFolder),
+            h('span', { className: 'sm-wb-tree-head-name', title: name }, name + '/'),
+            tree ? h('span', { className: 'sm-count' }, String(fileEntries.length) + ' 个 · ' + fmtBytes(totalBytes)) : null,
+            h('button', { className: 'sm-wb-act', title: '刷新', onClick: function () { setTreeSeq(function (n) { return n + 1; }); setFileSeq(function (n) { return n + 1; }); } }, h(IcRefresh))),
+          isFlat
+            ? h('div', { className: 'sm-wb-tree-scroll' },
+                h('div', { className: 'sm-wb-row sm-wb-row-on sm-wb-row-skill', style: { paddingLeft: '8px' } }, h(IcSkillMd), h('span', { className: 'sm-wb-row-name' }, 'SKILL.md'), h('span', { className: 'sm-wb-row-size' }, fmtBytes(file && file.size))),
+                h('div', { className: 'sm-wb-center', style: { height: 'auto', padding: '18px 12px' } },
+                  h('div', { className: 'sm-wb-center-sub' }, '单文件技能（', h('span', { className: 'sm-path' }, name + '.md'), '）没有附属目录。'),
+                  writable
+                    ? h('div', { className: 'sm-wb-center-actions' }, h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: handleConvert }, h(IcNewFolder), '转换为目录束'))
+                    : h('div', { className: 'sm-wb-center-sub' }, 'Agent 技能目录为只读，无法转换。')))
+            : treeLoading && !tree
+              ? h('div', { className: 'sm-wb-center', style: { height: 'auto', padding: '18px' } }, h('span', { className: 'sm-spin' }))
+              : treeRoot
+                ? h('div', { className: 'sm-wb-tree-scroll' }, renderTree(treeRoot, 0),
+                    tree.truncated ? h('div', { className: 'sm-wb-pre-note' }, '文件过多，仅显示前 2000 项') : null,
+                    ignored.length ? h('div', { className: 'sm-wb-pre-note' }, '已忽略：' + ignored.join('、')) : null)
+                : null,
+          treeFooter,
+          readOnly
+            ? h('div', { className: 'sm-wb-tree-hint' }, h(IcLock), ' Agent 技能目录由外部工具维护，这里只读：可以预览、复制、下载，不能编辑。')
+            : isFlat ? null
+              : h('div', { className: 'sm-wb-tree-hint' }, '改 ', h('b', null, 'SKILL.md'), '：宿主下次查找技能即生效；改脚本 / 引用：模型下次读取即生效。可以把文件拖到右侧上传。'));
+      }
+
+      // ── 页头 ──
+      const confirmingDelete = !!props.pendingDelete;
+      const headChildren = isCreate
+        ? null
+        : [
+            h('button', { key: 'zip', className: 'sm-btn sm-btn-ghost', title: '导出整个技能为 ZIP', onClick: function () { triggerDownload(SM_API.exportUrl(directory, name), name + '.zip'); } }, h(IcZip), '导出 ZIP'),
+            confirmingDelete
+              ? h('span', { key: 'del', className: 'sm-confirm-inline' },
+                  h('button', { className: 'sm-btn sm-btn-ghost', onClick: props.onCancelDelete }, '取消'),
+                  h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: props.onConfirmDelete }, h(IcTrash), '确认删除'))
+              : (writable ? h('button', { key: 'del', className: 'sm-btn sm-btn-danger', onClick: props.onRequestDelete, title: '删除整个技能目录' }, h(IcTrash), '删除技能') : null),
+          ];
+
+      const hardIssues = (skill && skill.issues || []).filter(function (i) { return i.hard; });
+
+      return h(SmPage, { fill: true, wide: true, toast: props.toast },
+        h(SmPageHead, { onBack: requestBack, title: isCreate ? '创建技能' : (skill.skillName || name), sub: isCreate ? '查看与创建是同一个工作台：先写 SKILL.md，创建后再添加脚本与引用文件' : '技能工作台' }, headChildren),
+        isCreate
+          ? h('div', { className: 'sm-wb-name' },
+              h('label', { htmlFor: 'sm-new-name' }, '目录名'),
+              h('input', {
+                id: 'sm-new-name', className: 'sm-input sm-input-mono', type: 'text', placeholder: 'my-skill', autoFocus: true, spellCheck: false,
+                value: newName, onChange: onNewNameChange,
+              }),
+              h('span', { className: 'sm-chip ' + (newNameTrim && !nameOk ? 'sm-chip-error' : 'sm-chip-idle') }, newNameTrim && !nameOk ? '需为 kebab-case' : 'kebab-case'),
+              newTouched && !newNameTrim ? h('div', { className: 'sm-wb-name-err' }, '目录名不能为空') : null,
+              newTouched && newNameTrim && !nameOk ? h('div', { className: 'sm-wb-name-err' }, '仅限小写字母、数字与连字符') : null)
+          : h('div', { className: 'sm-wb-meta' },
+              h('span', { className: 'sm-chip sm-chip-idle' }, readOnly ? h(IcLock) : null, readOnly ? ' Agent 技能目录' : 'DSH 技能目录'),
+              h('span', { className: 'sm-chip sm-chip-idle' }, isFlat ? '单文件' : '目录束'),
+              skill.files && skill.files.count ? h('span', { className: 'sm-chip sm-chip-idle' }, '附属 ' + skill.files.count + ' 个文件') : null,
+              skill.frontmatter && skill.frontmatter.modelInvocable === false ? h('span', { className: 'sm-chip sm-chip-warn', title: 'disable-model-invocation: true' }, '模型不可调用') : null,
+              skill.frontmatter && skill.frontmatter.userInvocable === false ? h('span', { className: 'sm-chip sm-chip-warn', title: 'user-invocable: false' }, '用户不可调用') : null,
+              hardIssues.length ? h('span', { className: 'sm-chip sm-chip-error', title: hardIssues.map(function (i) { return i.message; }).join('\n') }, h(IcWarn), '宿主未识别') : null,
+              h('span', { className: 'sm-path' }, skill.displayPath || '')),
+        !isCreate && skill ? h(IssuesBanner, { issues: skill.issues }) : null,
+        h('div', {
+          className: 'sm-wb-body',
+          onDragOver: function (e) { if (!canEditFiles) return; e.preventDefault(); setDragOver(true); },
+          onDragLeave: function (e) { if (!canEditFiles) return; if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget)) setDragOver(false); },
+          onDrop: function (e) { if (!canEditFiles) return; e.preventDefault(); setDragOver(false); void handleUpload(e.dataTransfer.files, selectedNode && selectedNode.type === 'dir' ? selectedNode.path : ''); },
+        },
+          treePane,
+          h('div', { className: 'sm-wb-main' },
+            mainHead,
+            h('div', { className: 'sm-wb-main-body' + (dragOver ? ' drag' : '') }, contentBody),
+            conflictBar,
+            footBar)),
+        dragOver && canEditFiles ? h('div', { className: 'sm-toast' }, h('span', { className: 'sm-dot', style: { background: 'var(--dsw-alias-brand-primary)' } }), '松开即上传到 ', selectedNode && selectedNode.type === 'dir' ? selectedNode.path : '技能根目录') : null,
+        leaveAsk
+          ? h(SmDialog, { title: '有未保存的修改', sub: '离开会丢弃当前技能里所有未保存的草稿。', onClose: function () { setLeaveAsk(false); } },
+              h('div', { className: 'sm-modal-actions' },
+                h('button', { className: 'sm-btn sm-btn-ghost', onClick: function () { setLeaveAsk(false); } }, '继续编辑'),
+                h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: function () { setLeaveAsk(false); props.onBack(); } }, '放弃并返回')))
+          : null,
+        dialog && dialog.kind === 'new-file'
+          ? h(PathDialog, {
+              title: '新建文件', submitLabel: '新建', allowExecutable: true, executableDefault: false,
+              sub: h('span', null, '相对技能目录的路径，父目录会自动创建，例如 ', h('code', null, 'scripts/run.sh'), ' 或 ', h('code', null, 'references/notes.md')),
+              placeholder: joinPath(dialog.dir ? dialog.dir + '/' : '', 'file.md'), initial: dialog.dir ? dialog.dir + '/' : '',
+              onClose: function () { setDialog(null); }, onSubmit: handleNewFile,
+            })
+          : null,
+        dialog && dialog.kind === 'new-dir'
+          ? h(PathDialog, {
+              title: '新建目录', submitLabel: '新建',
+              sub: h('span', null, '例如 ', h('code', null, 'references'), ' 或 ', h('code', null, 'assets/templates')),
+              placeholder: joinPath(dialog.dir ? dialog.dir + '/' : '', 'folder'), initial: dialog.dir ? dialog.dir + '/' : '',
+              onClose: function () { setDialog(null); }, onSubmit: handleNewDir,
+            })
+          : null,
+        dialog && dialog.kind === 'rename'
+          ? h(PathDialog, {
+              title: '重命名 / 移动', submitLabel: '确定',
+              sub: h('span', null, '输入新的相对路径，例如把 ', h('code', null, dialog.path), ' 改成 ', h('code', null, 'scripts/' + baseName(dialog.path))),
+              placeholder: dialog.path, initial: dialog.path,
+              onClose: function () { setDialog(null); }, onSubmit: function (to) { return handleRename(dialog.path, to); },
+            })
+          : null,
+        uploadAsk
+          ? h(SmDialog, {
+              title: '已存在同名文件',
+              sub: h('span', null, '上传目标里已经有：', uploadAsk.names.map(function (n, i) { return h('code', { key: i }, ' ' + n + ' '); }), '。要覆盖它们，还是跳过只上传其余文件？'),
+              onClose: function () { setUploadAsk(null); },
             },
-              creating ? h('span', { className: 'sm-spin' }) : h(IcPlus),
-              creating ? '创建中…' : '创建技能'))));
+              h('div', { className: 'sm-modal-actions' },
+                h('button', { className: 'sm-btn sm-btn-ghost', onClick: function () { setUploadAsk(null); } }, '取消'),
+                h('button', { className: 'sm-btn sm-btn-ghost', onClick: function () { void handleUpload(uploadAsk.files, uploadAsk.targetDir, 'skip'); } }, '跳过已存在'),
+                h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: function () { void handleUpload(uploadAsk.files, uploadAsk.targetDir, 'overwrite'); } }, h(IcUpload), '全部覆盖')))
+          : null,
+        confirmDelete
+          ? h(SmDialog, {
+              title: '删除 ' + confirmDelete.path + '？',
+              sub: confirmDelete.recursive ? '这是一个非空目录，里面的所有文件会一并删除。' : '此操作不可撤销。',
+              onClose: function () { setConfirmDelete(null); },
+            },
+              h('div', { className: 'sm-modal-actions' },
+                h('button', { className: 'sm-btn sm-btn-ghost', onClick: function () { setConfirmDelete(null); } }, '取消'),
+                h('button', { className: 'sm-btn sm-btn-danger-solid', onClick: function () { void handleDeleteEntry(confirmDelete.path, confirmDelete.recursive); } }, h(IcTrash), '确认删除')))
+          : null);
     }
 
     // ── Import view ─────────────────────────────────────────────
 
     function ImportView(props) {
-      var [mode, setMode] = useState('zip');
-      var [gitUrl, setGitUrl] = useState('');
-      var [gitSubdir, setGitSubdir] = useState('');
-      var [scanning, setScanning] = useState(false);
-      var [confirming, setConfirming] = useState(false);
-      var [scanned, setScanned] = useState(null);
-      var [fileData, setFileData] = useState(null); // { base64, filename }
-      var [fileName, setFileName] = useState('');
-      var fileInputRef = useRef(null);
+      const [mode, setMode] = useState('zip');
+      const [gitUrl, setGitUrl] = useState('');
+      const [gitSubdir, setGitSubdir] = useState('');
+      const [scanning, setScanning] = useState(false);
+      const [confirming, setConfirming] = useState(false);
+      const [scanned, setScanned] = useState(null);
+      const [fileData, setFileData] = useState(null); // { base64, filename }
+      const [fileName, setFileName] = useState('');
+      const fileInputRef = useRef(null);
 
-      var handleFileSelect = function (e) {
-        var file = e.target.files[0];
+      const handleFileSelect = function (e) {
+        const file = e.target.files[0];
         if (!file) return;
-        var reader = new FileReader();
+        const reader = new FileReader();
         reader.onload = async function () {
-          var base64 = btoa(String.fromCharCode.apply(null, new Uint8Array(reader.result)));
+          const base64 = arrayBufferToBase64(reader.result);
           setFileData({ base64: base64, filename: file.name });
           setFileName(file.name);
           setScanned(null);
           setScanning(true);
           try {
-            var result = await SM_API.importZip(base64, file.name);
-            setScanned(result.skills || []);
+            const r = await smFetch('/skill-manager/scan-zip', 'POST', { data: base64, filename: file.name });
+            if (!r.ok || !r.data || !r.data.ok) throw new Error(smError(r, '扫描失败'));
+            setScanned(r.data.skills || []);
           } catch (err) {
-            props.onToast('扫描失败: ' + err.message, 'error');
+            props.onToast('扫描失败: ' + (err.message || err), 'error');
             setFileData(null);
             setFileName('');
           }
@@ -493,56 +1414,57 @@ window.__ModuleLoader__.load({
         reader.readAsArrayBuffer(file);
       };
 
-      var handleZipConfirm = async function () {
+      const handleZipConfirm = async function () {
         if (!fileData) return;
         setConfirming(true);
         try {
-          var result = await SM_API.confirmZip(fileData.base64, fileData.filename);
-          if (result.ok) {
-            props.onToast('导入成功: ' + result.imported + ' 个技能, 跳过 ' + result.skipped + ' 个');
+          const r = await smFetch('/skill-manager/confirm-zip', 'POST', { data: fileData.base64, filename: fileData.filename });
+          if (r.ok && r.data && r.data.ok) {
+            props.onToast('导入成功: ' + r.data.imported + ' 个技能, 跳过 ' + r.data.skipped + ' 个');
             props.onDone();
           } else {
-            props.onToast('导入失败: ' + result.error, 'error');
+            props.onToast('导入失败: ' + smError(r, ''), 'error');
           }
         } catch (err) {
-          props.onToast('导入失败: ' + err.message, 'error');
+          props.onToast('导入失败: ' + (err.message || err), 'error');
         }
         setConfirming(false);
       };
 
-      var handleGitScan = async function (e) {
+      const handleGitScan = async function (e) {
         e.preventDefault();
         if (!gitUrl.trim()) { props.onToast('请输入 Git 仓库地址', 'error'); return; }
         setScanning(true);
         setScanned(null);
         try {
-          var result = await SM_API.scanGit(gitUrl.trim(), gitSubdir.trim());
-          setScanned(result.skills || []);
+          const r = await smFetch('/skill-manager/scan-git', 'POST', { url: gitUrl.trim(), subdir: gitSubdir.trim() });
+          if (!r.ok || !r.data || !r.data.ok) throw new Error(smError(r, '扫描失败'));
+          setScanned(r.data.skills || []);
         } catch (err) {
-          props.onToast('扫描失败: ' + err.message, 'error');
+          props.onToast('扫描失败: ' + (err.message || err), 'error');
         }
         setScanning(false);
       };
 
-      var handleGitConfirm = async function () {
+      const handleGitConfirm = async function () {
         setConfirming(true);
         try {
-          var result = await SM_API.confirmGit(gitUrl.trim(), gitSubdir.trim());
-          if (result.ok) {
-            props.onToast('导入成功: ' + result.imported + ' 个技能, 跳过 ' + result.skipped + ' 个');
+          const r = await smFetch('/skill-manager/confirm-git', 'POST', { url: gitUrl.trim(), subdir: gitSubdir.trim() });
+          if (r.ok && r.data && r.data.ok) {
+            props.onToast('导入成功: ' + r.data.imported + ' 个技能, 跳过 ' + r.data.skipped + ' 个');
             props.onDone();
           } else {
-            props.onToast('导入失败: ' + result.error, 'error');
+            props.onToast('导入失败: ' + smError(r, ''), 'error');
           }
         } catch (err) {
-          props.onToast('导入失败: ' + err.message, 'error');
+          props.onToast('导入失败: ' + (err.message || err), 'error');
         }
         setConfirming(false);
       };
 
-      var importable = (scanned || []).filter(function (s) { return !s.willSkip; });
+      const importable = (scanned || []).filter(function (s) { return !s.willSkip; });
 
-      var renderScan = function () {
+      const renderScan = function () {
         if (!scanned || scanned.length === 0) {
           return h('div', { className: 'sm-empty' },
             h('div', null, '未找到技能'),
@@ -554,17 +1476,26 @@ window.__ModuleLoader__.load({
             '扫描到 ' + scanned.length + ' 个技能 · 可导入 ' + importable.length + ' · 跳过 ' + (scanned.length - importable.length)),
           h('div', { className: 'sm-list' },
             scanned.map(function (s, i) {
-              return h('div', { key: 'scan-' + i, className: 'sm-card', style: { cursor: 'default', transform: 'none' } },
+              const extra = [];
+              if (s.fileCount) {
+                extra.push(h('span', { key: 'files', className: 'sm-chip sm-chip-idle' }, '附属 ' + s.fileCount + ' 个文件'));
+                if (s.scripts) extra.push(h('span', { key: 's', className: 'sm-chip sm-chip-idle' }, '脚本 ' + s.scripts));
+                if (s.references) extra.push(h('span', { key: 'r', className: 'sm-chip sm-chip-idle' }, '引用 ' + s.references));
+              } else {
+                extra.push(h('span', { key: 'flat', className: 'sm-chip sm-chip-idle' }, '仅 SKILL.md'));
+              }
+              return h('div', { key: 'scan-' + i, className: 'sm-card', style: { cursor: 'default', transform: 'none', alignItems: 'flex-start' } },
                 h('div', { className: 'sm-card-main' },
                   h('div', { className: 'sm-name' }, s.name),
-                  h('div', { className: 'sm-desc' }, s.description || '（无描述）')),
+                  h('div', { className: 'sm-desc' }, s.description || '（无描述）'),
+                  h('div', { className: 'sm-chips-row' }, extra)),
                 s.willSkip
-                  ? h('span', { className: 'sm-chip sm-chip-error sm-row-chip' }, '跳过 · ' + (s.reason || '重复'))
+                  ? h('span', { className: 'sm-chip sm-chip-error sm-row-chip' }, '跳过 · ' + (s.reason === 'already exists' ? '已存在' : s.reason === 'invalid name' ? '名称非法' : (s.reason || '重复')))
                   : h('span', { className: 'sm-chip sm-chip-success sm-row-chip' }, '可导入'));
             })),
           importable.length > 0
-            ? h('div', { className: 'sm-foot-bar' },
-                h('div', { className: 'sm-foot-hint' }, '已存在的技能与非法名称会被自动跳过。'),
+            ? h('div', { className: 'sm-foot' },
+                h('div', { className: 'sm-foot-hint' }, '整个技能目录会一起导入（脚本、引用、资源）；已存在的技能与非法名称会被自动跳过；.git / node_modules 不会导入。'),
                 h('button', {
                   className: 'sm-btn sm-btn-primary', onClick: mode === 'zip' ? handleZipConfirm : handleGitConfirm,
                   disabled: confirming,
@@ -597,7 +1528,7 @@ window.__ModuleLoader__.load({
                 },
                   h(IcDoc),
                   h('div', { className: 'sm-drop-title' }, scanning ? '正在扫描…' : (fileName || '点击选择 ZIP 文件')),
-                  h('div', { className: 'sm-drop-sub' }, '支持包含 <name>/SKILL.md 或 <name>.md 的压缩包，可一次导入多个技能')),
+                  h('div', { className: 'sm-drop-sub' }, '支持包含 <name>/SKILL.md 或 <name>.md 的压缩包，可一次导入多个技能；技能目录里的脚本与引用文件会一并导入')),
                 h('input', {
                   ref: fileInputRef, type: 'file', accept: '.zip',
                   style: { display: 'none' },
@@ -632,56 +1563,95 @@ window.__ModuleLoader__.load({
 
     // ── Main panel ──────────────────────────────────────────────
 
-    function SkillManagerPanel() {
-      var [skills, setSkills] = useState([]);
-      var [loading, setLoading] = useState(true);
-      var [toast, setToast] = useState(null);
-      var [view, setView] = useState('list'); // 'list' | 'detail' | 'create' | 'import'
-      var [selectedSkill, setSelectedSkill] = useState(null);
-      var [pendingDelete, setPendingDelete] = useState(null); // { dir, name } | null
-      var [query, setQuery] = useState('');
-      var toastTimer = useRef(null);
+    /** 列表卡片下的附属文件摘要 chips。 */
+    function FileSummaryChips(props) {
+      const f = props.files;
+      if (!f || !f.count) return null;
+      const chips = [];
+      if (f.scripts) chips.push(h('span', { key: 's', className: 'sm-chip sm-chip-idle', title: '脚本' }, h(IcScript), '脚本 ' + f.scripts));
+      if (f.references) chips.push(h('span', { key: 'r', className: 'sm-chip sm-chip-idle', title: '引用材料（.md 等）' }, h(IcFile), '引用 ' + f.references));
+      if (f.assets) chips.push(h('span', { key: 'a', className: 'sm-chip sm-chip-idle', title: '图片等资源' }, h(IcImage), '资源 ' + f.assets));
+      if (f.other) chips.push(h('span', { key: 'o', className: 'sm-chip sm-chip-idle', title: '其它文件' }, '其它 ' + f.other));
+      return h('span', { className: 'sm-chips-row' }, chips);
+    }
 
-      var showToast = useCallback(function (msg, kind) {
+    function SkillManagerPanel() {
+      const [skills, setSkills] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [toast, setToast] = useState(null);
+      const [view, setView] = useState('list'); // 'list' | 'detail' | 'create' | 'import'
+      const [selectedSkill, setSelectedSkill] = useState(null);
+      const [pendingDelete, setPendingDelete] = useState(null); // { dir, name } | null
+      const [query, setQuery] = useState('');
+      const toastTimer = useRef(null);
+
+      const showToast = useCallback(function (msg, kind) {
         if (toastTimer.current) clearTimeout(toastTimer.current);
         setToast({ msg: msg, kind: kind || 'success' });
         toastTimer.current = setTimeout(function () { setToast(null); }, 2600);
       }, []);
 
-      var refresh = useCallback(async function () {
+      /** 重新拉列表；返回最新列表供调用方直接选中。 */
+      const refresh = useCallback(async function () {
         setLoading(true);
+        let list = [];
         try {
-          setSkills(await SM_API.list());
+          list = await SM_API.list();
+          setSkills(list);
         } catch (e) {
-          showToast('加载技能失败: ' + e.message, 'error');
+          showToast('加载技能失败: ' + (e.message || e), 'error');
         }
         setLoading(false);
+        return list;
       }, [showToast]);
 
-      useEffect(function () { refresh(); }, [refresh]);
+      useEffect(function () { void refresh(); }, [refresh]);
 
-      var handleDelete = useCallback(async function (dir, name) {
+      const handleDelete = useCallback(async function (dir, name) {
         try {
-          var result = await SM_API.delete(dir, name);
-          if (result.ok) {
+          const r = await SM_API.deleteSkill(dir, name);
+          if (r.ok && r.data && r.data.ok) {
             showToast('已删除技能 "' + name + '"');
+            setSelectedSkill(null);
+            setView('list');
             refresh();
           } else {
-            showToast('删除失败: ' + result.error, 'error');
+            showToast('删除失败: ' + smError(r, ''), 'error');
           }
         } catch (e) {
-          showToast('删除失败: ' + e.message, 'error');
+          showToast('删除失败: ' + (e.message || e), 'error');
         }
       }, [showToast, refresh]);
 
-      var q = query.trim().toLowerCase();
-      function matches(s) {
-        return !q || s.name.toLowerCase().indexOf(q) !== -1 || (s.description || '').toLowerCase().indexOf(q) !== -1;
-      }
-      var dshSkills = skills.filter(function (s) { return s.directory === 'dsh' && matches(s); });
-      var agentSkills = skills.filter(function (s) { return s.directory === 'agent' && matches(s); });
+      /** 工作台里改了 SKILL.md / 结构后同步列表项（描述、issues、文件数），保持当前选中。 */
+      const handleSkillChanged = useCallback(async function () {
+        try {
+          const list = await SM_API.list();
+          setSkills(list);
+          setSelectedSkill(function (prev) {
+            if (!prev) return prev;
+            const next = list.find(function (x) { return x.name === prev.name && x.directory === prev.directory; });
+            return next || prev;
+          });
+        } catch (e) { /* 列表刷新失败不影响工作台本身 */ }
+      }, []);
 
-      function renderSection(title, list, dir, emptyHint) {
+      const handleCreated = useCallback(async function (name) {
+        const list = await refresh();
+        const s = list.find(function (x) { return x.name === name && x.directory === 'dsh'; });
+        if (s) { setSelectedSkill(s); setView('detail'); }
+        else setView('list');
+      }, [refresh]);
+
+      const q = query.trim().toLowerCase();
+      const matches = function (s) {
+        return !q || (s.skillName || s.name).toLowerCase().indexOf(q) !== -1 || s.name.toLowerCase().indexOf(q) !== -1
+          || (s.description || '').toLowerCase().indexOf(q) !== -1;
+      };
+      const dshSkills = skills.filter(function (s) { return s.directory === 'dsh' && matches(s); });
+      const agentSkills = skills.filter(function (s) { return s.directory === 'agent' && matches(s); });
+
+      const renderSection = function (title, list, dir, emptyHint) {
         return h('div', { className: 'sm-section', key: dir },
           h('div', { className: 'sm-sec-head' },
             h('span', { className: 'sm-sec-title' }, title),
@@ -696,57 +1666,72 @@ window.__ModuleLoader__.load({
                   h('div', null, q ? '无匹配技能' : '暂无技能'),
                   h('div', { className: 'sm-empty-sub' }, q ? '换个关键词试试' : emptyHint))
               : h('div', { className: 'sm-list' },
-                  list.map(function (s, i) {
+                  list.map(function (s) {
+                    const hard = (s.issues || []).filter(function (i) { return i.hard; });
+                    const soft = (s.issues || []).filter(function (i) { return !i.hard; });
                     return h('div', {
-                      key: dir + '-' + s.name + '-' + i,
+                      key: dir + '-' + s.name,
                       className: 'sm-card',
+                      style: { alignItems: 'flex-start' },
                       onClick: function () { setSelectedSkill(s); setView('detail'); },
                     },
                       h('div', { className: 'sm-card-main' },
-                        h('div', { className: 'sm-name' }, s.name),
-                        h('div', { className: 'sm-desc' }, s.description || '（无描述）')),
+                        h('div', { className: 'sm-name' }, s.skillName || s.name,
+                          s.skillName && s.skillName !== s.name ? h('span', { className: 'sm-name-dir' }, '目录 ' + s.name) : null),
+                        h('div', { className: 'sm-desc' }, s.description || '（无描述）'),
+                        h('div', { className: 'sm-chips-row' },
+                          hard.length
+                            ? h('span', { className: 'sm-chip sm-chip-error', title: hard.map(function (i) { return i.message; }).join('\n') }, h(IcWarn), '宿主未识别 · ' + hard[0].message.replace(/，.*$/, ''))
+                            : null,
+                          !hard.length && soft.length
+                            ? h('span', { className: 'sm-chip sm-chip-warn', title: soft.map(function (i) { return i.message; }).join('\n') }, h(IcInfo), soft[0].message)
+                            : null,
+                          s.frontmatter && s.frontmatter.modelInvocable === false
+                            ? h('span', { className: 'sm-chip sm-chip-idle', title: 'disable-model-invocation: true' }, '模型不可调用')
+                            : null,
+                          s.format === 'bundle' ? h(FileSummaryChips, { files: s.files }) : h('span', { className: 'sm-chip sm-chip-idle' }, '单文件')),
+                        h('div', { style: { marginTop: '6px' } }, h('span', { className: 'sm-path' }, s.displayPath))),
                       h('button', {
                         className: 'sm-del',
                         title: '删除技能', 'aria-label': '删除技能 ' + s.name,
                         onClick: function (e) { e.stopPropagation(); setPendingDelete({ dir: dir, name: s.name }); },
                       }, h(IcTrash), h('span', { className: 'sm-del-text' }, '删除')),
-                      h(IcChevron));
+                      h('span', { style: { paddingTop: '4px', display: 'flex' } }, h(IcChevron)));
                   })));
-      }
+      };
 
-      // ── Detail view ──
+      // ── 工作台（查看 = 创建，同一页面） ──
       if (view === 'detail' && selectedSkill) {
-        var detailConfirming = pendingDelete !== null
-          && pendingDelete.name === selectedSkill.name
-          && pendingDelete.dir === selectedSkill.directory;
-        return h(SkillDetailView, {
+        return h(SkillWorkbench, {
+          key: selectedSkill.directory + '/' + selectedSkill.name,
+          mode: 'edit',
           skill: selectedSkill,
-          pendingDelete: detailConfirming ? pendingDelete : null,
           toast: toast,
-          onBack: function () { setView('list'); setPendingDelete(null); },
           onToast: showToast,
+          onSkillChanged: handleSkillChanged,
+          pendingDelete: pendingDelete,
+          onBack: function () { setView('list'); setPendingDelete(null); },
           onRequestDelete: function () { setPendingDelete({ dir: selectedSkill.directory, name: selectedSkill.name }); },
           onCancelDelete: function () { setPendingDelete(null); },
           onConfirmDelete: function () {
-            var pd = pendingDelete;
+            const pd = pendingDelete || { dir: selectedSkill.directory, name: selectedSkill.name };
             setPendingDelete(null);
             handleDelete(pd.dir, pd.name);
-            setView('list');
           },
         });
       }
-
-      // ── Manual create view ──
       if (view === 'create') {
-        return h(ManualCreateView, {
+        return h(SkillWorkbench, {
+          key: 'create',
+          mode: 'create',
+          skill: null,
           toast: toast,
-          onBack: function () { setView('list'); },
-          onDone: function () { setView('list'); refresh(); },
           onToast: showToast,
+          onSkillChanged: handleSkillChanged,
+          onBack: function () { setView('list'); },
+          onCreated: handleCreated,
         });
       }
-
-      // ── Import view ──
       if (view === 'import') {
         return h(ImportView, {
           toast: toast,
@@ -756,7 +1741,7 @@ window.__ModuleLoader__.load({
         });
       }
 
-      // ── List view ──
+      // ── 列表页 ──
       return h(SmPage, { toast: toast },
         h('div', { className: 'sm-head' },
           h('div', { className: 'sm-logo' }, h(IcShield)),
@@ -777,19 +1762,19 @@ window.__ModuleLoader__.load({
                 onChange: function (e) { setQuery(e.target.value); },
               }))
           : null,
-        renderSection('DSH 技能目录', dshSkills, 'dsh', '点击右上角「创建技能」或「导入技能」开始'),
-        renderSection('Agent 技能目录', agentSkills, 'agent', '该目录由外部工具维护'),
+        renderSection('DSH 技能目录', dshSkills, 'dsh', '点击右上角「创建技能」或「导入」开始'),
+        renderSection('Agent 技能目录', agentSkills, 'agent', '该目录由外部工具维护，这里只读'),
         pendingDelete
           ? h('div', { className: 'sm-confirm' },
               h('div', { className: 'sm-confirm-main' },
                 h('div', { className: 'sm-confirm-title' }, '删除技能 "' + pendingDelete.name + '"？'),
-                h('div', { className: 'sm-confirm-sub' }, '此操作不可撤销')),
+                h('div', { className: 'sm-confirm-sub' }, '整个技能目录会被删除，此操作不可撤销')),
               h('div', { className: 'sm-danger-actions' },
                 h('button', { className: 'sm-btn sm-btn-ghost', onClick: function () { setPendingDelete(null); } }, '取消'),
                 h('button', {
                   className: 'sm-btn sm-btn-danger-solid',
                   onClick: function () {
-                    var pd = pendingDelete;
+                    const pd = pendingDelete;
                     setPendingDelete(null);
                     handleDelete(pd.dir, pd.name);
                   },
@@ -821,8 +1806,7 @@ window.__ModuleLoader__.load({
               h('path', {
                 d: 'M6 21h12',
                 stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', opacity: '0.55',
-              }),
-            );
+              }));
           });
         });
         const offMain = ctx.slots.inject('main', function () {
@@ -842,7 +1826,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      probe: '/skill-manager/list',
+      probe: '/skill-manager/ping',
       register: registerSkillManagerUI,
     };
     }), // ← skillManager
