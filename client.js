@@ -3709,18 +3709,14 @@ window.__ModuleLoader__.load({
 
     const injected = new WeakMap(); // dl → { nodes, ddCache, ddInput, ddOutput, ddTotal }
     const pendingLists = new Set();
+    const pendingT = new Map(); // dl → t
     let flushScheduled = false;
 
     function buildInjected(t) {
       const nodes = [];
       const header = document.createElement('dt');
       header.setAttribute('data-oh-cost', '1');
-      header.style.gridColumn = '1 / -1';
-      header.style.marginTop = '2px';
-      header.style.paddingTop = '7px';
-      header.style.borderTop = '0.5px solid var(--dsw-alias-border-l2)';
-      header.style.fontWeight = '500';
-      header.style.color = 'var(--dsw-alias-label-tertiary)';
+      header.setAttribute('data-oh-cost-header', '1');
       header.textContent = t('dialogSection');
       nodes.push(header);
       const dds = {};
@@ -3736,8 +3732,7 @@ window.__ModuleLoader__.load({
         const dd = document.createElement('dd');
         dd.setAttribute('data-oh-cost', '1');
         if (part[2]) {
-          dd.style.color = 'var(--dsw-alias-label-primary)';
-          dd.style.fontWeight = '500';
+          dd.setAttribute('data-oh-cost-total', '1');
         }
         nodes.push(dt, dd);
         dds[part[0]] = dd;
@@ -3789,16 +3784,17 @@ window.__ModuleLoader__.load({
       }
     }
 
-    let flushT = null;
+    /** 待刷新的 dl → 它对应的 locale 座位（不同宿主视图的 t 可能不同，按 dl 各自记）。 */
     function queueSync(el, t) {
       pendingLists.add(el);
-      flushT = t;
+      pendingT.set(el, t);
       if (flushScheduled) return;
       flushScheduled = true;
       requestAnimationFrame(function () {
         flushScheduled = false;
-        for (const dl of pendingLists) syncList(dl, flushT);
+        for (const dl of pendingLists) syncList(dl, pendingT.get(dl));
         pendingLists.clear();
+        pendingT.clear();
       });
     }
 
@@ -3889,6 +3885,36 @@ window.__ModuleLoader__.load({
      .ohce-state-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}
      .ohce-file{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
      .ohce-file code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--dsw-alias-label-primary)}
+     /* 注入到宿主用量弹窗 dl 的金额行：宿主 dt/dd 走 CSS Modules 哈希类名拿不到，
+        这里按 stat-dialog.module.css 里 .details dt / .details dd 的同一组声明补齐，
+        使金额行与原生 token 行的字体色、右对齐、等宽数字完全一致。 */
+     dl[data-turn-usage-details] > [data-oh-cost]:not(dt),
+     dl[data-session-stats-usage] > [data-oh-cost]:not(dt){
+       color:var(--dsw-alias-label-secondary);
+       font-variant-numeric:tabular-nums;
+       text-align:right;
+     }
+     /* 「预估金额」小节标题：跨两列、上方细线分隔，与宿主 titleRule 同款 0.5px。 */
+     dl[data-turn-usage-details] > dt[data-oh-cost-header],
+     dl[data-session-stats-usage] > dt[data-oh-cost-header]{
+       grid-column:1 / -1;
+       margin-top:2px;
+       padding-top:7px;
+       border-top-width:0.5px;
+       border-top-style:solid;
+       border-top-color:var(--dsw-alias-border-l2);
+       font-weight:500;
+       color:var(--dsw-alias-label-tertiary);
+     }
+     dl[data-turn-usage-details] > dt[data-oh-cost],
+     dl[data-session-stats-usage] > dt[data-oh-cost]{
+       color:var(--dsw-alias-label-tertiary);
+     }
+     dl[data-turn-usage-details] > dd[data-oh-cost][data-oh-cost-total],
+     dl[data-session-stats-usage] > dd[data-oh-cost][data-oh-cost-total]{
+       color:var(--dsw-alias-label-primary);
+       font-weight:500;
+     }
      `;
 
     function ceInjectStyle() {
@@ -3935,19 +3961,21 @@ window.__ModuleLoader__.load({
     /** 服务器数据 → 草稿（价格数字转字符串）。 */
     function ceToDraft(data) {
       const source = data || { currency: '', rules: [] };
+      const rules = Array.isArray(source.rules) ? source.rules : [];
       return {
-        currency: source.currency || '',
-        rules: (source.rules || []).map(function (rule) {
+        currency: typeof source.currency === 'string' ? source.currency : '',
+        rules: rules.map(function (rule) {
           const draftRule = ceEmptyRule();
-          draftRule.id = rule.id || draftRule.id;
-          draftRule.name = rule.name || '';
-          draftRule.match = rule.match || '';
-          draftRule.currency = rule.currency || '';
+          const src = rule && typeof rule === 'object' ? rule : {};
+          draftRule.id = typeof src.id === 'string' ? src.id : draftRule.id;
+          draftRule.name = typeof src.name === 'string' ? src.name : '';
+          draftRule.match = typeof src.match === 'string' ? src.match : '';
+          draftRule.currency = typeof src.currency === 'string' ? src.currency : '';
           for (const key of ['input', 'cacheRead', 'cacheWrite', 'output']) {
-            draftRule[key] = typeof rule[key] === 'number' ? String(rule[key]) : '';
+            draftRule[key] = typeof src[key] === 'number' ? String(src[key]) : '';
           }
-          draftRule.isDefault = rule.isDefault === true;
-          draftRule.enabled = rule.enabled !== false;
+          draftRule.isDefault = src.isDefault === true;
+          draftRule.enabled = src.enabled !== false;
           return draftRule;
         }),
       };
@@ -3956,17 +3984,20 @@ window.__ModuleLoader__.load({
     /** 草稿 → 服务器数据；失败返回 { error }，成功返回 { data }。 */
     function ceFromDraft(draft, t) {
       const rules = [];
-      for (let i = 0; i < draft.rules.length; i++) {
-        const rule = draft.rules[i];
-        const match = rule.match.trim();
+      // 价格 / 文本字段在草稿里应是字符串；旧数据或异常状态混进非字符串时按空串处理，而不是抛错。
+      const str = function (v) { return typeof v === 'string' ? v : ''; };
+      const draftRules = Array.isArray(draft && draft.rules) ? draft.rules : [];
+      for (let i = 0; i < draftRules.length; i++) {
+        const rule = draftRules[i];
+        const match = str(rule.match).trim();
         if (!match) return { error: t('invalidMatch') };
-        const name = rule.name.trim() || ('#' + (i + 1));
+        const name = str(rule.name).trim() || ('#' + (i + 1));
         const out = { id: rule.id, match: match, enabled: rule.enabled !== false };
-        if (rule.name.trim()) out.name = rule.name.trim();
-        if (rule.currency.trim()) out.currency = rule.currency.trim();
+        if (str(rule.name).trim()) out.name = str(rule.name).trim();
+        if (str(rule.currency).trim()) out.currency = str(rule.currency).trim();
         if (rule.isDefault) out.isDefault = true;
         for (const key of ['input', 'cacheRead', 'cacheWrite', 'output']) {
-          const raw = rule[key].trim();
+          const raw = str(rule[key]).trim();
           if (raw === '') continue;
           const value = Number(raw);
           if (!Number.isFinite(value) || value < 0) return { error: t('invalidPrice', { name: name }) };
@@ -3974,7 +4005,7 @@ window.__ModuleLoader__.load({
         }
         rules.push(out);
       }
-      return { data: { currency: draft.currency.trim(), rules: rules } };
+      return { data: { currency: str(draft && draft.currency).trim(), rules: rules } };
     }
 
     function ceDescribeSnapshot(snapshot, t) {
@@ -4000,7 +4031,8 @@ window.__ModuleLoader__.load({
           inputMode: 'decimal',
           placeholder: props.placeholder || '',
           value: props.value,
-          onChange: props.onChange,
+          // 调用方约定收到的是字符串值，不是 React 事件对象。
+          onChange: function (e) { props.onChange(e.target.value); },
           title: props.title || '',
         }),
       );
@@ -4129,6 +4161,7 @@ window.__ModuleLoader__.load({
       }, [saving, status, draft, server, dirty, conflict, t]);
 
       const revert = function () {
+        if (!server) return;
         draftBox.data = null;
         draftBox.baseRevision = null;
         setDraft(ceToDraft(server.data));
@@ -4144,6 +4177,14 @@ window.__ModuleLoader__.load({
         setConflict(null);
         setNotice(null);
         void load();
+      };
+
+      /** Ctrl/⌘+S：显式保存（本页唯一的写入入口）。 */
+      const onKeyDown = function (e) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 's') {
+          e.preventDefault();
+          void save(false);
+        }
       };
 
       let statusText;
@@ -4361,6 +4402,7 @@ window.__ModuleLoader__.load({
       return function () {
         for (const el of document.querySelectorAll(COST_SELECTOR)) removeInjected(el);
         pendingLists.clear();
+        pendingT.clear();
         while (disposes.length) {
           const off = disposes.pop();
           try { off(); } catch (error) { console.warn('[dsh-overhaul] cost-estimate 卸载失败:', error); }
