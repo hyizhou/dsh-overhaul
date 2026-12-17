@@ -8,6 +8,7 @@
  *   dsh-overhaul/float-monitor   → 行 dsh-overhaul-float-monitor   浮窗资源监控
  *   dsh-overhaul/login-hider     → 行 dsh-overhaul-login-hider     隐藏登录入口
  *   dsh-overhaul/personalization → 行 dsh-overhaul-personalization 个性化（设置页编辑全局 AGENTS.md）
+ *   dsh-overhaul/cost-estimate   → 行 dsh-overhaul-cost-estimate   金额预估（用量弹窗费用估算 + 设置页单价）
  *
  * 包根行（id: dsh-overhaul, name: 'dsh-overhaul'）本身不挂载任何行为，但**不能删**：
  * DSH 的 client-modules 只从「行名恰为裸包名」的 Loader 行发现包的

@@ -68,19 +68,37 @@
 - 配置：`budgetBytes`（整数，默认 65536，≥1024；仅用于界面的预算提示）
 - Client slot：`settings.section`（id `dsh-overhaul-personalization`，order 12，排在「模型」与「插件」之间）与 `settings.section.icon`（同 id）；locale 命名空间 `personalization`，UI 词典内联于 client.js
 
+### 5. 金额预估
+
+在宿主的两个用量弹窗里追加**预估金额**：单条消息的「本轮用量」弹窗与整个会话的「Token 用量」弹窗（均带稳定 data 属性 `data-turn-usage-details` / `data-session-stats-usage`），在原有 token 行下方追加四行：**缓存 / 输入 / 输出 / 总量**，复用弹窗自带的 `dt/dd` 网格皮肤，前面加一条「预估金额」分隔标题。
+
+- **不填价格就不显示**：单价按「规则」配置，只有匹配到规则且规则里至少填了一个大于 0 的单价时才注入金额行；其余情况与原生界面完全一致
+- **规则**：每条规则 = 匹配关键词（不区分大小写子串，匹配弹窗里的「提供方 / 模型」文本，如 `glm-5.4` 匹配 `zai-coding-cn/glm-5.4`）+ 四个单价（每 100 万 token）：输入 / 缓存读取 / 缓存写入（选填，未填按「输入」单价计）/ 输出；名称与货币符号可选（规则货币符号覆盖全局默认），可停用
+- **匹配语义**：单条消息弹窗显示模型 → 按关键词匹配启用中的规则（列表顺序取先）；没匹配到就不显示金额。整个会话的弹窗不带模型信息 → 用勾选了「会话窗口默认」的那条规则估算（多选时列表顺序取先）
+- **计算口径**：缓存 = (缓存读取 × 缓存读取单价 + 缓存写入 × 缓存写入单价)/1M；输入 = 未缓存输入 × 输入单价/1M；输出 = 输出 × 输出单价/1M；总量 = 三者之和。未填写的单价按 0 计。金额悬停可看 6 位小数精确值。**本地估算，不是账单**；多模型混合的会话（如子 agent 用了别的模型）在会话窗口里全部按默认规则的单价估算
+- **设置页**：设置导航新增「金额预估」页（order 13，紧跟「个性化」）：全局默认货币符号 + 规则列表（添加 / 删除 / 启用 / 设默认 / 四个单价输入框）。手动保存（Ctrl/⌘+S），切页不丢草稿，保存带版本校验——文件被外部改过返回 409，提示「重新加载 / 仍要保存」，绝不静默覆盖
+- **生效时机**：保存后立即对新打开的弹窗生效（Client 内存里同步更新）；已打开的弹窗关掉再打开即可刷新。单价数据 60 秒轮询兜底（多标签页场景）
+- 数据文件：`$DSH_HOME/dsh-overhaul/model-pricing.json`（未设置 `$DSH_HOME` 时为 `~/.dsh/...`），原子写入（临时文件 + rename）
+- Host 路由（登录态，默认 `auth: required`）：`GET/HEAD/PUT /api/cost-estimate/pricing`；GET/PUT 返回 `{ ok, path, display, exists, revision, bytes, data }`，PUT body `{ data: { currency, rules }, expectedRevision? }`，规则 ≤ 200 条、单价必须为非负数字、未知字段拒绝（400）
+- 解析健壮性：token 数字行按「[未缓存输入, 缓存读取?, 缓存写入?, 输出]」的宿主固定渲染序识别，兼容千分位分隔符与 `tok` 前后缀（各语言 locale），百分比行（缓存命中）跳过，「含推理」子 span 不影响主数字
+- 本组件刻意不注册任何面向模型的工具
+- 配置：无
+- Client slot：`settings.section`（id `dsh-overhaul-cost-estimate`，order 13）与 `settings.section.icon`（同 id）；locale 命名空间 `costEstimate`，UI 词典内联于 client.js
+
 ## 开关方式
 
 - **插件详情页**：「包含的组件」按行开关（推荐）。
-- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-overhaul-skill-manager` / `include:dsh-overhaul-float-monitor` / `include:dsh-overhaul-login-hider` / `include:dsh-overhaul-personalization`）+ `enabled`。
+- **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-overhaul-skill-manager` / `include:dsh-overhaul-float-monitor` / `include:dsh-overhaul-login-hider` / `include:dsh-overhaul-personalization` / `include:dsh-overhaul-cost-estimate`）+ `enabled`。
 - **用户补丁层**：覆盖对应行的 `disabled` 或 `config`。
 
-Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/personalization/agents-md`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测）。
+Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/personalization/agents-md`、`/api/cost-estimate/pricing`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测；金额预估的弹窗金额注入随同一路由存活）。
 
 ## 数据通道
 
 - `/skill-manager/*` → 技能管理路由（登录态）
 - `GET /api/float-monitor/snapshot` → 最新快照 + 历史环形缓冲（匿名路由，供浮窗轮询）
 - `GET/HEAD/PUT /api/personalization/agents-md` → 全局 `AGENTS.md` 快照 / 写入（登录态；HEAD 探测用）
+- `GET/HEAD/PUT /api/cost-estimate/pricing` → 模型单价快照 / 写入 `$DSH_HOME/dsh-overhaul/model-pricing.json`（登录态；HEAD 探测用）
 
 ## 目录结构
 
@@ -94,7 +112,8 @@ dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 │   ├── skill-manager/       ← host.js + locale/ + icon.svg
 │   ├── float-monitor/       ← host.js + locale/ + icon.svg
 │   ├── login-hider/         ← host.js + sync.js + locale/ + icon.svg
-│   └── personalization/     ← host.js（AGENTS.md 读写路由，UI 在 client.js）+ locale/ + icon.svg
+ │   ├── personalization/     ← host.js（AGENTS.md 读写路由，UI 在 client.js）+ locale/ + icon.svg
+ │   └── cost-estimate/       ← host.js（单价 JSON 读写路由，UI 在 client.js 设置页 + 用量弹窗注入）+ locale/ + icon.svg
 ├── locale/                  ← 包级标题 / 描述 / 详情页指针
 ├── docs/DETAIL.md           ← 插件详情页文档
 └── scripts/validate.js      ← 安装前校验脚本

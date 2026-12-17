@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Cost Estimate",
+    "description": "Adds estimated cost rows (cache / input / output / total) to the Turn usage and Token usage dialogs, priced per model. A Cost Estimate page in Settings lets you define match keywords and per-million-token prices; models without prices show no cost. Prices are stored in $DSH_HOME/dsh-overhaul/model-pricing.json."
+  }
+}

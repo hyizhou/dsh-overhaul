@@ -29,3 +29,6 @@
     - id: dsh-overhaul-personalization
       name: 'dsh-overhaul/personalization'
       config: {}
+    - id: dsh-overhaul-cost-estimate
+      name: 'dsh-overhaul/cost-estimate'
+      config: {}

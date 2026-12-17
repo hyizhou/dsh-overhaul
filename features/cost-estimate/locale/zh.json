@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "金额预估",
+    "description": "在「本轮用量」与「Token 用量」弹窗里按模型单价估算金额（缓存 / 输入 / 输出 / 总量）。设置里新增「金额预估」页，自定义每个模型的匹配关键词与每百万 token 单价；不填写价格的模型不显示金额。单价保存在 $DSH_HOME/dsh-overhaul/model-pricing.json。"
+  }
+}
