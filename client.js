@@ -3514,25 +3514,16 @@ window.__ModuleLoader__.load({
     const ceZh = {
       navTitle: '金额预估',
       title: '金额预估',
-      intro: '在消息的「本轮用量」与会话的「Token 用量」弹窗里，按模型单价估算金额（缓存 / 输入 / 输出 / 总量）。只为填了单价的模型显示金额，其余保持原样。',
-      currencyLabel: '默认货币符号',
-      currencyHint: '显示在金额前面，如 ¥、$；留空则只显示数字。单条规则可用自己的货币符号覆盖。',
-      rulesTitle: '模型单价',
-      addRule: '添加模型',
-      ruleName: '名称（备注，可留空）',
-      matchLabel: '模型匹配',
-      matchPlaceholder: '如 glm-5.4',
-      matchHint: '不区分大小写的关键词，匹配弹窗里的「提供方 / 模型」文本：填 glm-5.4 即可匹配 zai-coding-cn/glm-5.4。有模型信息但没匹配到规则时，该弹窗不显示金额。',
-      priceLabel: '单价（每 100 万 token）',
+      intro: '给下面列出的模型填上单价（每 100 万 token），消息的「本轮用量」和会话的「Token 用量」弹窗就会追加预估金额（缓存 / 输入 / 输出 / 总量）。没填单价的模型不显示金额。',
       priceInput: '输入',
       priceCacheRead: '缓存读取',
       priceCacheWrite: '缓存写入（选填）',
       priceOutput: '输出',
-      ruleCurrency: '货币符号（选填）',
       defaultLabel: '会话窗口默认',
-      enabledLabel: '启用',
-      delete: '删除',
-      invalidMatch: '有规则没填「模型匹配」，保存前请补上或删除该规则。',
+      defaultHint: '整个会话的「Token 用量」窗口不显示模型，用这里选中的模型估算。',
+      emptyCatalog: '当前没有可用的模型目录（DSH 未注册任何 provider）。已保存的单价仍会显示在下方。',
+      noPrices: '还没有填写任何单价。',
+      customTitle: '其它已保存单价',
       invalidPrice: '「{name}」的单价不是合法的非负数字。',
       loading: '正在读取单价配置…',
       loadFailed: '读取失败：{error}',
@@ -3549,8 +3540,8 @@ window.__ModuleLoader__.load({
       save: '保存',
       saving: '保存中…',
       shortcutHint: 'Ctrl/⌘ + S 保存',
-      estimateHint: '单价均为每 100 万 token 的金额；未填写的单价按 0 计算，「缓存写入」未填时按「输入」单价计算。金额是本地估算，不是账单。',
-      effectHint: '保存后对新打开的用量弹窗立即生效；已经打开的弹窗关掉再打开即可刷新。整个会话的「Token 用量」窗口不显示模型，勾选「会话窗口默认」的规则会被用来估算它的金额。',
+      estimateHint: '单价均为每 100 万 token 的金额；未填写的单价按 0 计算，「缓存写入」未填时按「输入」单价计算。金额是本地估算，不是账单。整行留空的模型不会保存。',
+      effectHint: '保存后对新打开的用量弹窗立即生效；已经打开的弹窗关掉再打开即可刷新。',
       dialogSection: '预估金额',
       dlgCache: '缓存',
       dlgInput: '输入',
@@ -3560,25 +3551,16 @@ window.__ModuleLoader__.load({
     const ceEn = {
       navTitle: 'Cost Estimate',
       title: 'Cost Estimate',
-      intro: 'Shows estimated cost (cache / input / output / total) inside the per-message Turn usage and the session Token usage dialogs, priced per model. Only models with prices show cost rows; everything else stays untouched.',
-      currencyLabel: 'Default currency symbol',
-      currencyHint: 'Prefix shown before amounts, e.g. ¥ or $; leave empty for bare numbers. Each rule may override it.',
-      rulesTitle: 'Model prices',
-      addRule: 'Add model',
-      ruleName: 'Name (note, optional)',
-      matchLabel: 'Model match',
-      matchPlaceholder: 'e.g. glm-5.4',
-      matchHint: 'Case-insensitive keyword matched against the dialog\'s "provider / model" text: glm-5.4 matches zai-coding-cn/glm-5.4. A dialog whose model matches no rule shows no cost.',
-      priceLabel: 'Price (per 1M tokens)',
+      intro: 'Fill in per-1M-token prices for the models listed below, and the Turn usage and session Token usage dialogs gain estimated cost rows (cache / input / output / total). Models without prices show nothing.',
       priceInput: 'Input',
       priceCacheRead: 'Cache read',
       priceCacheWrite: 'Cache write (optional)',
       priceOutput: 'Output',
-      ruleCurrency: 'Currency symbol (optional)',
       defaultLabel: 'Session dialog default',
-      enabledLabel: 'Enabled',
-      delete: 'Delete',
-      invalidMatch: 'A rule is missing its model match; fill it in or delete the rule before saving.',
+      defaultHint: 'The session Token usage dialog shows no model; the model selected here estimates it.',
+      emptyCatalog: 'No model catalog is available (DSH has no registered provider). Saved prices are still listed below.',
+      noPrices: 'No prices saved yet.',
+      customTitle: 'Other saved prices',
       invalidPrice: 'The price of "{name}" is not a valid non-negative number.',
       loading: 'Loading prices…',
       loadFailed: 'Failed to load: {error}',
@@ -3595,8 +3577,8 @@ window.__ModuleLoader__.load({
       save: 'Save',
       saving: 'Saving…',
       shortcutHint: 'Ctrl/⌘ + S to save',
-      estimateHint: 'All prices are per 1M tokens; empty prices count as 0, and an empty "cache write" price falls back to the input price. Amounts are local estimates, not a bill.',
-      effectHint: 'Savings apply to newly opened usage dialogs immediately; close and reopen one to refresh. The session Token usage dialog does not show a model, so the rule marked "Session dialog default" estimates it.',
+      estimateHint: 'All prices are per 1M tokens; empty prices count as 0, and an empty "cache write" price falls back to the input price. Amounts are local estimates, not a bill. Models left entirely empty are not saved.',
+      effectHint: 'Savings apply to newly opened usage dialogs immediately; close and reopen one to refresh.',
       dialogSection: 'Estimated cost',
       dlgCache: 'Cache',
       dlgInput: 'Input',
@@ -3609,10 +3591,36 @@ window.__ModuleLoader__.load({
     /** 弹窗注入共用的单价缓存；设置页保存成功后同步更新。 */
     const pricingBox = { data: null, revision: null };
 
-    let ceSeq = 0;
-    function ceGenId() {
-      ceSeq += 1;
-      return 'r-' + Date.now().toString(36) + '-' + ceSeq;
+    /** 价格键：与弹窗「提供方 / 模型」同格式，也是文件 prices 的键。 */
+    function priceKeyOf(provider, model) {
+      return provider + '/' + model;
+    }
+
+    /** 读取一份价格数据里的安全副本：{ prices, defaultKey }。 */
+    function normalizeData(data) {
+      const source = data && typeof data === 'object' ? data : {};
+      const prices = {};
+      const raw = source.prices && typeof source.prices === 'object' && !Array.isArray(source.prices) ? source.prices : {};
+      for (const key of Object.keys(raw)) {
+        const entry = raw[key];
+        if (!entry || typeof entry !== 'object') continue;
+        const clean = {};
+        for (const field of ['input', 'cacheRead', 'cacheWrite', 'output']) {
+          if (typeof entry[field] === 'number' && Number.isFinite(entry[field]) && entry[field] >= 0) clean[field] = entry[field];
+        }
+        if (Object.keys(clean).length > 0) prices[key] = clean;
+      }
+      const defaultKey = typeof source.defaultKey === 'string' && source.defaultKey in prices ? source.defaultKey : null;
+      return { prices: prices, defaultKey: defaultKey };
+    }
+
+    /** 稳定序列化（键排序），供 dirty 比较；避免目录顺序与文件顺序不同造成假阳性。 */
+    function stableStringify(value) {
+      if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
+      if (value && typeof value === 'object') {
+        return '{' + Object.keys(value).sort().map(function (k) { return JSON.stringify(k) + ':' + stableStringify(value[k]); }).join(',') + '}';
+      }
+      return JSON.stringify(value);
     }
 
     // ── 金额引擎 ────────────────────────────────────────────────
@@ -3665,33 +3673,43 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /** 规则匹配：有模型信息时按关键词子串匹配（启用中的规则按列表顺序取先）；没有模型信息的会话窗口用「默认」规则。 */
-    function pickRule(parsed) {
+    /**
+     * 取某条 route（"provider/model"）的单价条目；弹窗可能列多条 route，
+     * 依次找第一条有价的（宿主 TurnTokenUsage.routes 是本轮用过的全部模型）。
+     */
+    function priceForRoutes(routes) {
       const data = pricingBox.data;
-      if (!data || !Array.isArray(data.rules)) return null;
-      const enabled = data.rules.filter(function (r) { return r && r.enabled !== false && r.match; });
-      if (parsed.routes.length > 0) {
-        const lowered = parsed.routes.map(function (s) { return s.toLowerCase(); });
-        for (const rule of enabled) {
-          const needle = rule.match.toLowerCase();
-          if (lowered.some(function (route) { return route.indexOf(needle) >= 0; })) return rule;
-        }
-        return null;
+      if (!data || !data.prices) return null;
+      for (const route of routes) {
+        const entry = data.prices[route];
+        if (entry) return entry;
       }
-      return enabled.find(function (r) { return r.isDefault === true; }) || null;
+      return null;
     }
 
-    /** 单价 → 金额；没有任何大于 0 的单价视为「没填」，返回 null（不注入）。 */
-    function computeCosts(buckets, rule) {
-      const filled = [rule.input, rule.cacheRead, rule.cacheWrite, rule.output]
+    /** 会话窗口不显示模型：用用户选的默认模型估算。 */
+    function defaultPrice() {
+      const data = pricingBox.data;
+      if (!data || !data.defaultKey || !data.prices) return null;
+      return data.prices[data.defaultKey] || null;
+    }
+
+    /** 单价 → 金额；单价条目至少有一项大于 0 才算「填了」。 */
+    function computeCosts(buckets, entry) {
+      const filled = [entry.input, entry.cacheRead, entry.cacheWrite, entry.output]
         .some(function (v) { return typeof v === 'number' && v > 0; });
       if (!filled) return null;
       const M = 1e6;
-      const cacheWritePrice = typeof rule.cacheWrite === 'number' ? rule.cacheWrite : (rule.input || 0);
-      const cache = (buckets.cacheRead / M) * (rule.cacheRead || 0) + (buckets.cacheWrite / M) * cacheWritePrice;
-      const input = (buckets.input / M) * (rule.input || 0);
-      const output = (buckets.output / M) * (rule.output || 0);
+      const cacheWritePrice = typeof entry.cacheWrite === 'number' ? entry.cacheWrite : (entry.input || 0);
+      const cache = (buckets.cacheRead / M) * (entry.cacheRead || 0) + (buckets.cacheWrite / M) * cacheWritePrice;
+      const input = (buckets.input / M) * (entry.input || 0);
+      const output = (buckets.output / M) * (entry.output || 0);
       return { cache: cache, input: input, output: output, total: cache + input + output };
+    }
+
+    /** 弹窗用哪条单价：有模型信息就按 route 精确找；会话窗口走默认模型。 */
+    function pickRule(parsed) {
+      return parsed.routes.length > 0 ? priceForRoutes(parsed.routes) : defaultPrice();
     }
 
     function formatMoney(value) {
@@ -3763,7 +3781,6 @@ window.__ModuleLoader__.load({
         removeInjected(dl);
         return;
       }
-      const symbol = rule.currency || pricingBox.data.currency || '';
       let state = injected.get(dl);
       if (!state || !state.nodes[0].isConnected || state.nodes[0].parentNode !== dl) {
         removeInjected(dl);
@@ -3779,8 +3796,8 @@ window.__ModuleLoader__.load({
       ];
       for (const item of values) {
         const dd = state.dds[item[0]];
-        dd.textContent = symbol + formatMoney(item[1]);
-        dd.title = symbol + item[1].toFixed(6);
+        dd.textContent = formatMoney(item[1]);
+        dd.title = item[1].toFixed(6);
       }
     }
 
@@ -3833,7 +3850,7 @@ window.__ModuleLoader__.load({
         const res = await fetch(CE_API, { cache: 'no-store' });
         const json = await res.json().catch(function () { return null; });
         if (!res.ok || !json || json.ok !== true) return false;
-        pricingBox.data = json.data || { currency: '', rules: [] };
+        pricingBox.data = normalizeData(json.data);
         pricingBox.revision = json.revision || null;
         resyncAll(t);
         return true;
@@ -3845,28 +3862,30 @@ window.__ModuleLoader__.load({
     // ── 设置页 ──────────────────────────────────────────────────
 
     const CE_CSS = `
-     .ohce-section{display:flex;flex-direction:column;gap:24px;width:100%;min-width:0;max-width:760px;padding:8px 0;color:var(--dsw-alias-label-primary)}
+     .ohce-section{display:flex;flex-direction:column;gap:20px;width:100%;min-width:0;max-width:860px;padding:8px 0;color:var(--dsw-alias-label-primary)}
      .ohce-title{margin:0;font-size:18px;line-height:28px;font-weight:500}
      .ohce-intro{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-tertiary)}
-     .ohce-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
-     .ohce-card-title{margin:0;font-size:14px;line-height:20px;font-weight:500}
-     .ohce-row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
-     .ohce-field{display:flex;flex-direction:column;gap:4px;min-width:0}
-     .ohce-field-label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-     .ohce-input{box-sizing:border-box;width:100%;min-width:0;padding:6px 10px;border-radius:var(--dsw-radius-sm,6px);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px}
+     .ohce-group{display:flex;flex-direction:column;gap:8px;min-width:0}
+     .ohce-group-title{display:flex;align-items:baseline;gap:10px;font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-secondary)}
+     .ohce-group-title small{font-weight:400;font-size:12px;color:var(--dsw-alias-label-tertiary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+     .ohce-table{display:flex;flex-direction:column;gap:6px}
+     .ohce-head,.ohce-row{display:grid;grid-template-columns:minmax(180px,1.4fr) repeat(4,minmax(96px,1fr)) 22px;gap:8px;align-items:center}
+     .ohce-head{padding:0 4px 2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+     .ohce-head .ohce-head-default{justify-self:center}
+     .ohce-row{padding:6px 8px;border-radius:var(--dsw-radius-md,8px)}
+     .ohce-row[data-dirty]{background:var(--dsw-alias-interactive-bg-hover)}
+     .ohce-model{display:flex;flex-direction:column;gap:1px;min-width:0}
+     .ohce-model-name{font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+     .ohce-model-key{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+     .ohce-input{box-sizing:border-box;width:100%;min-width:0;padding:5px 8px;border-radius:var(--dsw-radius-sm,6px);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:18px;font-variant-numeric:tabular-nums;-moz-appearance:textfield}
+     .ohce-input::-webkit-outer-spin-button,.ohce-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
      .ohce-input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
-     .ohce-input-num{width:118px}
-     .ohce-input-sym{width:72px}
+     .ohce-input::placeholder{color:var(--dsw-alias-label-tertiary);opacity:.7}
+     .ohce-radio{justify-self:center;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
      .ohce-hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-     .ohce-hintsmall{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
-     .ohce-rule{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-module-platform)}
-     .ohce-rule[data-disabled]{opacity:.55}
-     .ohce-prices{display:flex;gap:10px;flex-wrap:wrap}
-     .ohce-checks{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
-     .ohce-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);cursor:pointer}
-     .ohce-check input{accent-color:var(--dsw-alias-brand-primary);margin:0}
-     .ohce-delete{margin-left:auto}
-     .ohce-foot{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+     .ohce-state{padding:24px 0;text-align:center;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
+     .ohce-state-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}
+     .ohce-foot{position:sticky;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:10px 0 4px;background:var(--dsw-alias-bg-module-platform)}
      .ohce-status{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
      .ohce-status[data-dirty]{color:var(--dsw-alias-state-warn-label)}
      .ohce-status[data-saved]{color:var(--dsw-alias-state-success-primary)}
@@ -3881,40 +3900,9 @@ window.__ModuleLoader__.load({
      .ohce-conflict{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-module-platform);font-size:12px;line-height:18px;color:var(--dsw-alias-state-warn-label)}
      .ohce-conflict-current{color:var(--dsw-alias-label-secondary)}
      .ohce-conflict-actions{display:flex;gap:8px;flex-wrap:wrap}
-     .ohce-state{padding:24px 0;text-align:center;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
-     .ohce-state-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}
      .ohce-file{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
      .ohce-file code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--dsw-alias-label-primary)}
-     /* 注入到宿主用量弹窗 dl 的金额行：宿主 dt/dd 走 CSS Modules 哈希类名拿不到，
-        这里按 stat-dialog.module.css 里 .details dt / .details dd 的同一组声明补齐，
-        使金额行与原生 token 行的字体色、右对齐、等宽数字完全一致。 */
-     dl[data-turn-usage-details] > [data-oh-cost]:not(dt),
-     dl[data-session-stats-usage] > [data-oh-cost]:not(dt){
-       color:var(--dsw-alias-label-secondary);
-       font-variant-numeric:tabular-nums;
-       text-align:right;
-     }
-     /* 「预估金额」小节标题：跨两列、上方细线分隔，与宿主 titleRule 同款 0.5px。 */
-     dl[data-turn-usage-details] > dt[data-oh-cost-header],
-     dl[data-session-stats-usage] > dt[data-oh-cost-header]{
-       grid-column:1 / -1;
-       margin-top:2px;
-       padding-top:7px;
-       border-top-width:0.5px;
-       border-top-style:solid;
-       border-top-color:var(--dsw-alias-border-l2);
-       font-weight:500;
-       color:var(--dsw-alias-label-tertiary);
-     }
-     dl[data-turn-usage-details] > dt[data-oh-cost],
-     dl[data-session-stats-usage] > dt[data-oh-cost]{
-       color:var(--dsw-alias-label-tertiary);
-     }
-     dl[data-turn-usage-details] > dd[data-oh-cost][data-oh-cost-total],
-     dl[data-session-stats-usage] > dd[data-oh-cost][data-oh-cost-total]{
-       color:var(--dsw-alias-label-primary);
-       font-weight:500;
-     }
+     @media(max-width:640px){.ohce-head{display:none}.ohce-row{grid-template-columns:1fr 22px;gap:6px}.ohce-model{grid-column:1}.ohce-radio{grid-column:2;grid-row:1}.ohce-row input.ohce-input{grid-column:1 / -1}}
      `;
 
     function ceInjectStyle() {
@@ -3942,70 +3930,52 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /** 草稿规则（input 等价格用字符串承载，保存时再转数字，避免受控 number 输入的打断）。 */
-    function ceEmptyRule() {
-      return {
-        id: ceGenId(),
-        name: '',
-        match: '',
-        currency: '',
-        input: '',
-        cacheRead: '',
-        cacheWrite: '',
-        output: '',
-        isDefault: false,
-        enabled: true,
-      };
-    }
+    // ── 草稿 ─────────────────────────────────────────────────────
+    //
+    // 草稿形状：{ prices: { [key]: { input, cacheRead, cacheWrite, output } }, defaultKey }
+    // 价格字段在草稿里是字符串（输入框原样），保存时转数字；全空的条目不保存。
 
-    /** 服务器数据 → 草稿（价格数字转字符串）。 */
+    const PRICE_FIELDS = ['input', 'cacheRead', 'cacheWrite', 'output'];
+
+    /** 服务器数据 → 草稿：数字转字符串，丢掉非法条目。 */
     function ceToDraft(data) {
-      const source = data || { currency: '', rules: [] };
-      const rules = Array.isArray(source.rules) ? source.rules : [];
-      return {
-        currency: typeof source.currency === 'string' ? source.currency : '',
-        rules: rules.map(function (rule) {
-          const draftRule = ceEmptyRule();
-          const src = rule && typeof rule === 'object' ? rule : {};
-          draftRule.id = typeof src.id === 'string' ? src.id : draftRule.id;
-          draftRule.name = typeof src.name === 'string' ? src.name : '';
-          draftRule.match = typeof src.match === 'string' ? src.match : '';
-          draftRule.currency = typeof src.currency === 'string' ? src.currency : '';
-          for (const key of ['input', 'cacheRead', 'cacheWrite', 'output']) {
-            draftRule[key] = typeof src[key] === 'number' ? String(src[key]) : '';
-          }
-          draftRule.isDefault = src.isDefault === true;
-          draftRule.enabled = src.enabled !== false;
-          return draftRule;
-        }),
-      };
+      const normalized = normalizeData(data);
+      const prices = {};
+      for (const key of Object.keys(normalized.prices)) {
+        const entry = normalized.prices[key];
+        const draft = {};
+        for (const field of PRICE_FIELDS) {
+          draft[field] = typeof entry[field] === 'number' ? String(entry[field]) : '';
+        }
+        prices[key] = draft;
+      }
+      return { prices: prices, defaultKey: normalized.defaultKey };
     }
 
     /** 草稿 → 服务器数据；失败返回 { error }，成功返回 { data }。 */
     function ceFromDraft(draft, t) {
-      const rules = [];
-      // 价格 / 文本字段在草稿里应是字符串；旧数据或异常状态混进非字符串时按空串处理，而不是抛错。
+      const source = draft && typeof draft === 'object' ? draft : {};
+      const rawPrices = source.prices && typeof source.prices === 'object' && !Array.isArray(source.prices) ? source.prices : {};
       const str = function (v) { return typeof v === 'string' ? v : ''; };
-      const draftRules = Array.isArray(draft && draft.rules) ? draft.rules : [];
-      for (let i = 0; i < draftRules.length; i++) {
-        const rule = draftRules[i];
-        const match = str(rule.match).trim();
-        if (!match) return { error: t('invalidMatch') };
-        const name = str(rule.name).trim() || ('#' + (i + 1));
-        const out = { id: rule.id, match: match, enabled: rule.enabled !== false };
-        if (str(rule.name).trim()) out.name = str(rule.name).trim();
-        if (str(rule.currency).trim()) out.currency = str(rule.currency).trim();
-        if (rule.isDefault) out.isDefault = true;
-        for (const key of ['input', 'cacheRead', 'cacheWrite', 'output']) {
-          const raw = str(rule[key]).trim();
+      const prices = {};
+      for (const key of Object.keys(rawPrices)) {
+        const entry = rawPrices[key] && typeof rawPrices[key] === 'object' ? rawPrices[key] : {};
+        const out = {};
+        let filled = false;
+        for (const field of PRICE_FIELDS) {
+          const raw = str(entry[field]).trim();
           if (raw === '') continue;
           const value = Number(raw);
-          if (!Number.isFinite(value) || value < 0) return { error: t('invalidPrice', { name: name }) };
-          out[key] = value;
+          if (!Number.isFinite(value) || value < 0) return { error: t('invalidPrice', { name: key }) };
+          out[field] = value;
+          filled = true;
         }
-        rules.push(out);
+        if (filled) prices[key] = out;
       }
-      return { data: { currency: str(draft && draft.currency).trim(), rules: rules } };
+      const defaultKey = typeof source.defaultKey === 'string' && Object.prototype.hasOwnProperty.call(prices, source.defaultKey)
+        ? source.defaultKey
+        : null;
+      return { data: { prices: prices, ...(defaultKey ? { defaultKey } : {}) } };
     }
 
     function ceDescribeSnapshot(snapshot, t) {
@@ -4020,30 +3990,72 @@ window.__ModuleLoader__.load({
       return bytes === null ? '' : String(bytes);
     }
 
-    function PriceField(props) {
-      return h('label', { className: 'ohce-field' },
-        h('span', { className: 'ohce-field-label' }, props.label),
-        h('input', {
-          className: 'ohce-input ohce-input-num',
-          type: 'number',
-          min: 0,
-          step: 'any',
-          inputMode: 'decimal',
-          placeholder: props.placeholder || '',
-          value: props.value,
-          // 调用方约定收到的是字符串值，不是 React 事件对象。
-          onChange: function (e) { props.onChange(e.target.value); },
-          title: props.title || '',
-        }),
-      );
+    /**
+     * 单条草稿价格 → 服务端形态；非法数字返回 null（行级 dirty / radio 可用性都用它，
+     * 绝不在渲染期拿 ceFromDraft 的 error 结果去取 .data）。
+     */
+    function ceEntryOf(draftEntry, t) {
+      const result = ceFromDraft({ prices: draftEntry ? { k: draftEntry } : {}, defaultKey: null }, t);
+      return result.data ? (result.data.prices.k || null) : null;
+    }
+
+    /**
+     * 把 Host 的模型目录与已存价格合并成要显示的行：
+     * 目录里的模型按 provider 分组、保持 Host 顺序；目录外但已存价的键收进「其它」组。
+     * 每行：{ key, provider, providerName, model, name, group }。
+     */
+    function ceMergeRows(models, prices) {
+      const catalog = Array.isArray(models) ? models : [];
+      const seen = new Set();
+      const rows = [];
+      for (const m of catalog) {
+        if (!m || typeof m.key !== 'string' || !m.key) continue;
+        if (seen.has(m.key)) continue;
+        seen.add(m.key);
+        rows.push({
+          key: m.key,
+          provider: typeof m.provider === 'string' ? m.provider : m.key.split('/')[0],
+          providerName: typeof m.providerName === 'string' && m.providerName ? m.providerName : (m.provider || m.key.split('/')[0]),
+          model: typeof m.model === 'string' ? m.model : m.key.slice(m.key.indexOf('/') + 1),
+          name: typeof m.name === 'string' && m.name ? m.name : (m.model || m.key.slice(m.key.indexOf('/') + 1)),
+          group: 'catalog',
+        });
+      }
+      for (const key of Object.keys(prices || {})) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const slash = key.indexOf('/');
+        rows.push({
+          key: key,
+          provider: slash >= 0 ? key.slice(0, slash) : key,
+          providerName: slash >= 0 ? key.slice(0, slash) : key,
+          model: slash >= 0 ? key.slice(slash + 1) : key,
+          name: slash >= 0 ? key.slice(slash + 1) : key,
+          group: 'other',
+        });
+      }
+      return rows;
+    }
+
+    function PriceCell(props) {
+      return h('input', {
+        className: 'ohce-input',
+        type: 'number',
+        min: 0,
+        step: 'any',
+        inputMode: 'decimal',
+        placeholder: '—',
+        'aria-label': props.label,
+        value: props.value,
+        onChange: function (e) { props.onChange(e.target.value); },
+      });
     }
 
     function CostEstimateSection(props) {
       const t = props.t;
-      const serverRef = useRef(null);
-      const [server, setServer] = useState(null);
-      const [draft, setDraft] = useState(function () { return draftBox.data; });
-      const [status, setStatus] = useState('loading'); // loading | ready | error
+      const [server, setServer] = useState(null);        // 最近一次 GET/PUT 快照
+      const [draft, setDraft] = useState(function () { return draftBox.data; }); // null = 无未保存修改
+      const [status, setStatus] = useState('loading');   // loading | ready | error
       const [loadError, setLoadError] = useState('');
       const [saving, setSaving] = useState(false);
       const [conflict, setConflict] = useState(null);
@@ -4064,9 +4076,8 @@ window.__ModuleLoader__.load({
             throw new Error((data && data.error) || ('HTTP ' + res.status));
           }
           if (!mountedRef.current) return;
-          serverRef.current = data;
           setServer(data);
-          pricingBox.data = data.data;
+          pricingBox.data = normalizeData(data.data);
           pricingBox.revision = data.revision || null;
           resyncAll(t);
           if (draftBox.data === null) setDraft(ceToDraft(data.data));
@@ -4086,47 +4097,38 @@ window.__ModuleLoader__.load({
         setDraft(next);
         setNotice(null);
       };
-      const dirty = status === 'ready' && draft !== null
-        && JSON.stringify(ceFromDraft(draft, t).data || null) !== JSON.stringify(server ? server.data : null);
 
-      const updateRule = function (index, patch) {
+      const payload = useMemo(function () { return draft ? ceFromDraft(draft, t) : null; }, [draft, t]);
+      // 两侧都走 normalizeData 再按键排序比，保证字段集合与顺序一致（defaultKey 缺省 vs null、目录顺序 vs 文件顺序都不算差异）。
+      // 校验失败（payload.error）也算有未保存修改：按钮保持可点，点击时由 save 把错误提示出来，
+      // 而不是让按钮灰掉、用户输入非法值后毫无反馈。
+      const dirty = status === 'ready' && payload !== null && (payload.error !== undefined
+        || stableStringify(normalizeData(payload.data)) !== stableStringify(server ? normalizeData(server.data) : null));
+
+      const setPrice = function (key, field, value) {
         if (!draft) return;
-        applyDraft({
-          currency: draft.currency,
-          rules: draft.rules.map(function (rule, i) { return i === index ? { ...rule, ...patch } : rule; }),
-        });
+        const prices = { ...draft.prices };
+        prices[key] = { ...(prices[key] || {}), [field]: value };
+        applyDraft({ prices: prices, defaultKey: draft.defaultKey });
       };
-      const addRule = function () {
+      const setDefault = function (key) {
         if (!draft) return;
-        applyDraft({ currency: draft.currency, rules: draft.rules.concat([ceEmptyRule()]) });
-      };
-      const removeRule = function (index) {
-        if (!draft) return;
-        applyDraft({ currency: draft.currency, rules: draft.rules.filter(function (_rule, i) { return i !== index; }) });
-      };
-      const setDefaultRule = function (index) {
-        if (!draft) return;
-        applyDraft({
-          currency: draft.currency,
-          rules: draft.rules.map(function (rule, i) {
-            return { ...rule, isDefault: i === index ? !rule.isDefault : false };
-          }),
-        });
+        applyDraft({ prices: draft.prices, defaultKey: key });
       };
 
       const save = useCallback(async function (force) {
         if (saving || status !== 'ready' || draft === null || server === null) return;
         if (!force && conflict) return;
         if (!force && !dirty) return;
-        const payload = ceFromDraft(draft, t);
-        if (payload.error) {
-          setNotice({ kind: 'error', text: payload.error });
+        const result = ceFromDraft(draft, t);
+        if (result.error) {
+          setNotice({ kind: 'error', text: result.error });
           return;
         }
         setSaving(true);
         setNotice(null);
         try {
-          const body = { data: payload.data };
+          const body = { data: result.data };
           if (!force) body.expectedRevision = draftBox.baseRevision || server.revision;
           const res = await fetch(CE_API, {
             method: 'PUT',
@@ -4142,13 +4144,12 @@ window.__ModuleLoader__.load({
           if (!res.ok || !data || data.ok !== true) {
             throw new Error((data && data.error) || ('HTTP ' + res.status));
           }
-          serverRef.current = data;
           setServer(data);
           setDraft(ceToDraft(data.data));
           setConflict(null);
           draftBox.data = null;
           draftBox.baseRevision = null;
-          pricingBox.data = data.data;
+          pricingBox.data = normalizeData(data.data);
           pricingBox.revision = data.revision || null;
           resyncAll(t);
           setNotice({ kind: 'saved', text: t('saved') });
@@ -4210,99 +4211,79 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ohce-state-actions' },
             h('button', { type: 'button', className: 'ohce-btn', onClick: reload }, t('reload'))));
       } else {
-        const rulesUi = draft.rules.map(function (rule, index) {
-          const setRule = function (patch) { updateRule(index, patch); };
-          return h('div', { className: 'ohce-rule', key: rule.id, 'data-disabled': rule.enabled ? undefined : 'true' },
-            h('div', { className: 'ohce-row' },
-              h('label', { className: 'ohce-field', style: { flex: '1 1 160px' } },
-                h('span', { className: 'ohce-field-label' }, t('ruleName')),
-                h('input', {
-                  className: 'ohce-input',
-                  value: rule.name,
-                  placeholder: 'GLM-5.4',
-                  onChange: function (e) { setRule({ name: e.target.value }); },
-                })),
-              h('label', { className: 'ohce-field', style: { flex: '1 1 220px' } },
-                h('span', { className: 'ohce-field-label' }, t('matchLabel')),
-                h('input', {
-                  className: 'ohce-input',
-                  value: rule.match,
-                  placeholder: t('matchPlaceholder'),
-                  onChange: function (e) { setRule({ match: e.target.value }); },
-                })),
-              h('label', { className: 'ohce-field' },
-                h('span', { className: 'ohce-field-label' }, t('ruleCurrency')),
-                h('input', {
-                  className: 'ohce-input ohce-input-sym',
-                  value: rule.currency,
-                  placeholder: '¥',
-                  onChange: function (e) { setRule({ currency: e.target.value }); },
-                }))),
-            h('div', { className: 'ohce-row' },
-              h('span', { className: 'ohce-field-label' }, t('priceLabel')),
-              h('div', { className: 'ohce-prices' },
-                h(PriceField, {
-                  label: t('priceInput'), value: rule.input,
-                  onChange: function (v) { setRule({ input: v }); },
-                }),
-                h(PriceField, {
-                  label: t('priceCacheRead'), value: rule.cacheRead,
-                  onChange: function (v) { setRule({ cacheRead: v }); },
-                }),
-                h(PriceField, {
-                  label: t('priceCacheWrite'), value: rule.cacheWrite,
-                  title: t('estimateHint'),
-                  onChange: function (v) { setRule({ cacheWrite: v }); },
-                }),
-                h(PriceField, {
-                  label: t('priceOutput'), value: rule.output,
-                  onChange: function (v) { setRule({ output: v }); },
-                }))),
-            h('div', { className: 'ohce-hintsmall' }, t('matchHint')),
-            h('div', { className: 'ohce-checks' },
-              h('label', { className: 'ohce-check' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: rule.enabled,
-                  onChange: function (e) { setRule({ enabled: e.target.checked }); },
-                }),
-                t('enabledLabel')),
-              h('label', { className: 'ohce-check', title: t('effectHint') },
-                h('input', {
-                  type: 'checkbox',
-                  checked: rule.isDefault,
-                  onChange: function () { setDefaultRule(index); },
-                }),
-                t('defaultLabel')),
-              h('button', {
-                type: 'button',
-                className: 'ohce-btn ohce-delete',
-                onClick: function () { removeRule(index); },
-              }, t('delete'))),
-          );
-        });
+        const rows = ceMergeRows(server ? server.models : [], draft ? draft.prices : {});
+        const saved = normalizeData(server ? server.data : null).prices;
+        const catalogRows = rows.filter(function (r) { return r.group === 'catalog'; });
+        const otherRows = rows.filter(function (r) { return r.group === 'other'; });
+
+        // 按 provider 分组，保持 Host 给定的顺序。
+        const groups = [];
+        const groupIndex = new Map();
+        for (const row of catalogRows) {
+          if (!groupIndex.has(row.provider)) {
+            groupIndex.set(row.provider, groups.length);
+            groups.push({ provider: row.provider, title: row.providerName, rows: [] });
+          }
+          groups[groupIndex.get(row.provider)].rows.push(row);
+        }
+
+        const renderRow = function (row) {
+          const entry = (draft.prices[row.key]) || {};
+          const savedEntry = saved[row.key];
+          const liveEntry = ceEntryOf(entry, t);
+          const hasText = PRICE_FIELDS.some(function (f) { return typeof entry[f] === 'string' && entry[f].trim() !== ''; });
+          const isDirtyRow = (hasText && !liveEntry) || JSON.stringify(liveEntry) !== JSON.stringify(savedEntry || null);
+          const cells = PRICE_FIELDS.map(function (field) {
+            return h(PriceCell, {
+              key: field,
+              label: row.name + ' · ' + t(field === 'input' ? 'priceInput' : field === 'cacheRead' ? 'priceCacheRead' : field === 'cacheWrite' ? 'priceCacheWrite' : 'priceOutput'),
+              value: entry[field] || '',
+              onChange: function (v) { setPrice(row.key, field, v); },
+            });
+          });
+          return h('div', { className: 'ohce-row', key: row.key, 'data-dirty': isDirtyRow ? 'true' : undefined },
+            h('div', { className: 'ohce-model', title: row.key },
+              h('span', { className: 'ohce-model-name' }, row.name),
+              row.name !== row.model ? h('span', { className: 'ohce-model-key' }, row.model) : null),
+            cells,
+            h('input', {
+              className: 'ohce-radio',
+              type: 'radio',
+              name: 'ohce-default-model',
+              title: t('defaultHint'),
+              checked: draft.defaultKey === row.key,
+              disabled: !liveEntry,
+              onChange: function () { setDefault(row.key); },
+            }));
+        };
+
+        const header = h('div', { className: 'ohce-head', 'aria-hidden': 'true' },
+          h('span', null),
+          h('span', null, t('priceInput')),
+          h('span', null, t('priceCacheRead')),
+          h('span', null, t('priceCacheWrite')),
+          h('span', null, t('priceOutput')),
+          h('span', { className: 'ohce-head-default', title: t('defaultHint') }, '★'));
 
         body = h(React.Fragment, null,
-          h('div', { className: 'ohce-card' },
-            h('h3', { className: 'ohce-card-title' }, t('currencyLabel')),
-            h('div', { className: 'ohce-row' },
-              h('label', { className: 'ohce-field' },
-                h('span', { className: 'ohce-field-label' }, t('currencyLabel')),
-                h('input', {
-                  className: 'ohce-input ohce-input-sym',
-                  value: draft.currency,
-                  placeholder: '¥',
-                  onChange: function (e) { applyDraft({ currency: e.target.value, rules: draft.rules }); },
-                }))),
-            h('p', { className: 'ohce-hint' }, t('currencyHint'))),
-          h('div', { className: 'ohce-card' },
-            h('h3', { className: 'ohce-card-title' }, t('rulesTitle')),
-            rulesUi.length > 0
-              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, rulesUi)
+          h('div', { className: 'ohce-table', role: 'table' },
+            header,
+            groups.length === 0
+              ? h('div', { className: 'ohce-state' }, t('emptyCatalog'))
+              : groups.map(function (g) {
+                  return h('div', { className: 'ohce-group', key: g.provider },
+                    h('div', { className: 'ohce-group-title' }, g.title, h('small', null, g.provider)),
+                    g.rows.map(renderRow));
+                }),
+            otherRows.length > 0
+              ? h('div', { className: 'ohce-group', key: '__other' },
+                  h('div', { className: 'ohce-group-title' }, t('customTitle')),
+                  otherRows.map(renderRow))
               : null,
-            h('div', null,
-              h('button', { type: 'button', className: 'ohce-btn', onClick: addRule }, t('addRule'))),
-            h('p', { className: 'ohce-hint' }, t('estimateHint'))),
+            groups.length === 0 && otherRows.length === 0
+              ? h('div', { className: 'ohce-state' }, t('noPrices'))
+              : null),
+          h('p', { className: 'ohce-hint' }, t('estimateHint')),
           conflict
             ? h('div', { className: 'ohce-conflict', role: 'alert' },
                 h('div', null, t('conflict')),
