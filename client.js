@@ -3538,6 +3538,8 @@ window.__ModuleLoader__.load({
       invalidRange: '时段「{name}」的时间范围不是有效的 HH:MM。',
       emptyRange: '时段「{name}」有个区间的开始与结束相同。',
       noRanges: '时段「{name}」至少要有一个时间区间。',
+      pillTitle: '本会话预估金额 {value}（按会话窗口默认模型、当前时段单价估算，不是账单）',
+      pillApproxTitle: '本会话预估金额约 {value}（按 pill 上的用量粗估；打开「用量」弹窗可见精确值）',
       emptyCatalog: '当前没有可用的模型目录（DSH 未注册任何 provider）。已保存的单价仍会显示在下方。',
       noPrices: '还没有填写任何单价。',
       customTitle: '其它已保存单价',
@@ -3595,6 +3597,8 @@ window.__ModuleLoader__.load({
       invalidRange: 'Period "{name}" has a range that is not a valid HH:MM.',
       emptyRange: 'Period "{name}" has a range whose start equals its end.',
       noRanges: 'Period "{name}" needs at least one time range.',
+      pillTitle: 'Estimated cost of this session: {value} (default model, current period price; an estimate, not a bill)',
+      pillApproxTitle: 'Estimated cost of this session: about {value} (rough, from the compact usage on the pill; open the usage dialog for the exact figure)',
       emptyCatalog: 'No model catalog is available (DSH has no registered provider). Saved prices are still listed below.',
       noPrices: 'No prices saved yet.',
       customTitle: 'Other saved prices',
@@ -3745,11 +3749,7 @@ window.__ModuleLoader__.load({
      */
     function messageClockOf(dl) {
       try {
-        const panel = dl.closest && dl.closest('[style*="position-anchor"]');
-        if (!panel) return null;
-        const anchor = /position-anchor\s*:\s*(--[\w-]+)/.exec(panel.getAttribute('style') || '');
-        if (!anchor) return null;
-        const pill = document.querySelector('[style*="anchor-name: ' + anchor[1] + '"]');
+        const pill = pillForDl(dl);
         if (!pill) return null;
         const row = pill.parentElement;
         if (!row) return null;
@@ -3764,6 +3764,15 @@ window.__ModuleLoader__.load({
         // 任何 DOM 异常都不该影响金额注入本身
       }
       return null;
+    }
+
+    /** 弹窗 dl → 它锚定的 pill 根元素（portal 面板的 position-anchor ↔ pill 的 anchor-name）。 */
+    function pillForDl(dl) {
+      const panel = dl.closest && dl.closest('[style*="position-anchor"]');
+      if (!panel) return null;
+      const anchor = /position-anchor\s*:\s*(--[\w-]+)/.exec(panel.getAttribute('style') || '');
+      if (!anchor) return null;
+      return document.querySelector('[style*="anchor-name: ' + anchor[1] + '"]');
     }
 
     /** 当前本地时刻 "HH:MM"。 */
@@ -3861,13 +3870,142 @@ window.__ModuleLoader__.load({
       return text;
     }
 
+    // ── 会话总用量 pill（输入框下方，常驻）─────────────────────────
+    //
+    // 宿主 StatsPills 的「用量」pill：[data-composer-stat="usage"] > Tooltip > button.pill > [icon, span.label]，
+    // label 文本形如「用量 2.1M tok · 缓存命中 97%」（formatTokens 压缩格式，{value}K / {value}M 各语言一致）。
+    // 我们在 label 末尾追加一个同款「· ≈ 0.12」副读数，不改动宿主自己的节点。
+    //
+    // token 来源两级：
+    //   1. 用户点开过会话弹窗 → dl 挂载时缓存了精确的四个桶数 → 精确计算
+    //   2. 没点开过 → 从 pill 文本的压缩总量 + 缓存命中百分比粗估（无法区分输入 / 输出比例，
+    //      剩余部分按输入价与输出价里较高的那个算，宁高不低），title 标明「估算」
+    // 时段按当前时刻判定（pill 是实时总量，没有「消息时刻」），每分钟刷新一次跨过时段边界自动切换。
+
+    const PILL_SELECTOR = '[data-composer-stat="usage"]';
+    const PILL_ATTR = 'data-oh-cost-pill';
+    /** pill → { sep, span }：注入到 pill 里的两个节点。 */
+    const pillMarks = new Map();
+    /**
+     * pill → 该会话级 dl 挂载时缓存的精确桶数（dl 卸载后 pill 仍用它）。
+     * **按 pill 绑定**：切换会话后新 pill 不会串用上一个会话的缓存。
+     */
+    const pillExact = new Map();
+    let pillTimer = null;
+
+    /**
+     * 从 pill label 文本解析 { total, cacheHit }。
+     * 总量：文本里第一个带 K / M 后缀的数字（tok 单位）；cacheHit：「97%」。
+     * 压缩格式的 scaled() 对 ≥100 取整、<100 保留一位小数，所以 2.1M 误差 ±2.4%、345K 误差 ±0.15%。
+     */
+    function parsePillText(text) {
+      const m = /([\d.,]+)\s*([KM])\b/i.exec(text) || /([\d.,]+)\s*tok\b/i.exec(text);
+      let total = NaN;
+      if (m) {
+        const raw = Number(String(m[1]).replace(/,/g, ''));
+        const unit = (m[2] || '').toUpperCase();
+        total = raw * (unit === 'M' ? 1e6 : unit === 'K' ? 1e3 : 1);
+      }
+      const pct = /(\d+(?:\.\d+)?)\s*%/.exec(text);
+      return { total: total, cacheHit: pct ? Number(pct[1]) / 100 : NaN };
+    }
+
+    /** 压缩总量 + 缓存命中率 → 粗估桶数。剩余部分记为 input（单价选择在 syncPill 里按高价处理）。 */
+    function estimateBucketsFromPill(parsed) {
+      const total = parsed.total;
+      const cacheRead = Number.isFinite(parsed.cacheHit) ? total * parsed.cacheHit : 0;
+      return { input: Math.max(0, total - cacheRead), cacheRead: cacheRead, cacheWrite: 0, output: 0 };
+    }
+
+    function pillLabel(pill) {
+      const button = pill.querySelector('button');
+      if (!button) return null;
+      // button 的直接子元素是 [icon span, label span]；label 内部还嵌着「读数 · 副读数」三个 span，
+      // 所以只能取直系子元素，不能用 querySelectorAll('span') 取最后一个（那会落到最内层的副读数上）。
+      const spans = button.children;
+      let label = null;
+      for (const el of spans) if (el.tagName === 'SPAN') label = el;
+      return label;
+    }
+
+    function syncPill(pill, t) {
+      const data = pricingBox.data;
+      const label = pillLabel(pill);
+      if (!data || !label) { removePillMark(pill); return; }
+      let buckets;
+      let approximate = false;
+      const exact = pillExact.get(pill);
+      if (exact) {
+        buckets = exact;
+      } else {
+        const parsed = parsePillText(label.textContent || '');
+        if (!Number.isFinite(parsed.total) || parsed.total <= 0) { removePillMark(pill); return; }
+        buckets = estimateBucketsFromPill(parsed);
+        approximate = true;
+      }
+      // 会话 pill 不显示模型：走默认模型，按当前时刻判时段
+      let entry = defaultPrice(nowClock());
+      if (!entry) { removePillMark(pill); return; }
+      if (approximate) {
+        // 粗估无法区分输入 / 输出：剩余 token 按两者较高的单价算
+        const higher = Math.max(entry.input || 0, entry.output || 0);
+        entry = Object.assign({}, entry, { input: higher, output: higher });
+      }
+      const costs = computeCosts(buckets, entry);
+      if (!costs) { removePillMark(pill); return; }
+      const text = (approximate ? '≈ ' : '') + formatMoney(costs.total);
+      let mark = pillMarks.get(pill);
+      if (!mark) {
+        const sep = document.createElement('span');
+        sep.setAttribute('aria-hidden', 'true');
+        sep.setAttribute(PILL_ATTR + '-sep', '');
+        sep.className = 'ohce-pill-sep';
+        sep.textContent = '·';
+        const span = document.createElement('span');
+        span.setAttribute(PILL_ATTR, '');
+        span.className = 'ohce-pill-cost';
+        label.appendChild(sep);
+        label.appendChild(span);
+        mark = { sep: sep, span: span };
+        pillMarks.set(pill, mark);
+      }
+      mark.span.textContent = text;
+      mark.span.title = approximate ? t('pillApproxTitle', { value: text }) : t('pillTitle', { value: text });
+    }
+
+    function removePillMark(pill) {
+      const mark = pillMarks.get(pill);
+      if (!mark) return;
+      if (mark.sep.parentNode) mark.sep.parentNode.removeChild(mark.sep);
+      if (mark.span.parentNode) mark.span.parentNode.removeChild(mark.span);
+      pillMarks.delete(pill);
+      pillExact.delete(pill);
+    }
+
+    function syncAllPills(t) {
+      for (const pill of document.querySelectorAll(PILL_SELECTOR)) syncPill(pill, t);
+    }
+
+    function startPillTimer(t) {
+      pillTimer = setInterval(function () { syncAllPills(t); }, 60 * 1000);
+      return function () { clearInterval(pillTimer); pillTimer = null; };
+    }
+
+    function disposePills() {
+      for (const pill of Array.from(pillMarks.keys())) removePillMark(pill);
+      pillMarks.clear();
+      pillExact.clear();
+      if (pillTimer) { clearInterval(pillTimer); pillTimer = null; }
+    }
+
     // ── 弹窗注入 ────────────────────────────────────────────────
 
     // dl → { nodes, dds, dts }。用 Map 而不是 WeakMap：卸载时要能遍历并把注进行从 DOM 里摘掉，
     // 避免功能点快速 off→on 时新旧两个 Client 实例并存而双重注入。
     const injected = new Map();
     const pendingLists = new Set();
-    const pendingT = new Map(); // dl → t
+    const pendingPills = new Set();
+    const pendingT = new Map(); // dl / pill → t
     let flushScheduled = false;
 
     function buildInjected(t) {
@@ -3917,6 +4055,13 @@ window.__ModuleLoader__.load({
         return;
       }
       const parsed = parseUsageList(dl);
+      // 会话级 dl 的桶数是精确的：缓存下来给常驻 pill 用（pill 自己的文本只有压缩值）。
+      if (parsed && dl.hasAttribute('data-session-stats-usage')) {
+        const pill = pillForDl(dl);
+        if (pill && pill.matches(PILL_SELECTOR)) pillExact.set(pill, parsed.buckets);
+        // dl 挂载 / 刷新时 pill 读数也刷一次（dl 在 React 的 label 更新之前就能读到精确值）
+        syncAllPills(t);
+      }
       // 按消息发生时刻判定峰谷（账单按请求发出时间算）；拿不到时（会话级窗口）用当前时刻。
       const rule = parsed ? pickRule(parsed, messageClockOf(dl) || nowClock()) : null;
       const costs = rule ? computeCosts(parsed.buckets, rule) : null;
@@ -3957,20 +4102,45 @@ window.__ModuleLoader__.load({
       requestAnimationFrame(function () {
         flushScheduled = false;
         for (const dl of pendingLists) syncList(dl, pendingT.get(dl));
+        for (const pill of pendingPills) syncPill(pill, pendingT.get(pill));
         pendingLists.clear();
+        pendingPills.clear();
         pendingT.clear();
       });
     }
 
     function queueFromNode(node, t) {
+      // 自己注入的 pill 副读数会再次触发 observer：忽略，避免自激。
+      if (node.nodeType === 1 && node.hasAttribute && node.hasAttribute(PILL_ATTR)) return;
       if (node.nodeType === 1) {
+        if (node.matches && node.matches(PILL_SELECTOR)) queuePill(node, t);
         if (node.matches && node.matches(COST_SELECTOR)) queueSync(node, t);
-        const inner = node.querySelectorAll ? node.querySelectorAll(COST_SELECTOR) : [];
+        const inner = node.querySelectorAll ? node.querySelectorAll(COST_SELECTOR + ',' + PILL_SELECTOR) : [];
         for (const el of inner) queueSync(el, t);
+        for (const el of (node.querySelectorAll ? node.querySelectorAll(PILL_SELECTOR) : [])) queuePill(el, t);
       } else if (node.nodeType === 3 && node.parentElement) {
+        // 宿主更新 pill 读数（用量变化）是 characterData / 子树变更：label 文本变了就重算金额
+        const pill = node.parentElement.closest(PILL_SELECTOR);
+        if (pill && !node.parentElement.closest('[' + PILL_ATTR + ']')) queuePill(pill, t);
         const dl = node.parentElement.closest(COST_SELECTOR);
         if (dl) queueSync(dl, t);
       }
+    }
+
+    /** pill 刷新走同一个 rAF 批处理队列（dl 与 pill 共用 pendingLists）。 */
+    function queuePill(pill, t) {
+      pendingPills.add(pill);
+      pendingT.set(pill, t);
+      if (flushScheduled) return;
+      flushScheduled = true;
+      requestAnimationFrame(function () {
+        flushScheduled = false;
+        for (const dl of pendingLists) syncList(dl, pendingT.get(dl));
+        for (const pill of pendingPills) syncPill(pill, pendingT.get(pill));
+        pendingLists.clear();
+        pendingPills.clear();
+        pendingT.clear();
+      });
     }
 
     function startObserver(t) {
@@ -3986,10 +4156,12 @@ window.__ModuleLoader__.load({
       observer.observe(document.body, { childList: true, subtree: true, characterData: true });
       return function () {
         observer.disconnect();
-        // 摘掉本实例注入的全部行；待刷新队列一并清空。
+        // 摘掉本实例注入的全部行与 pill 读数；待刷新队列一并清空。
+        disposePills();
         for (const dl of injected.keys()) removeInjected(dl);
         injected.clear();
         pendingLists.clear();
+        pendingPills.clear();
         pendingT.clear();
       };
     }
@@ -3997,6 +4169,7 @@ window.__ModuleLoader__.load({
     /** 单价变化（保存 / 轮询）后刷新已打开的弹窗。 */
     function resyncAll(t) {
       for (const el of document.querySelectorAll(COST_SELECTOR)) queueSync(el, t);
+      syncAllPills(t);
     }
 
     async function fetchPricing(t) {
@@ -4108,10 +4281,14 @@ window.__ModuleLoader__.load({
        color:var(--dsw-alias-label-primary);
        font-weight:500;
      }
-     /* 总量行加重，与弹窗标题同色。 */
-     dl[data-turn-usage-details] > dd[data-oh-cost-total],
-     dl[data-session-stats-usage] > dd[data-oh-cost-total]{color:var(--dsw-alias-label-primary);font-weight:500}
-     `;
+    /* 总量行加重，与弹窗标题同色。 */
+    dl[data-turn-usage-details] > dd[data-oh-cost-total],
+    dl[data-session-stats-usage] > dd[data-oh-cost-total]{color:var(--dsw-alias-label-primary);font-weight:500}
+    /* 会话总用量 pill 里的金额副读数：复刻宿主 StatsPills.module.css 的 .sep 与 .label 的字体上下文。 */
+    .ohce-pill-sep{color:var(--dsw-alias-separator-primary);margin:0 6px}
+    .ohce-pill-cost{font-variant-numeric:tabular-nums;white-space:nowrap}
+    .ohce-pill-cost:hover{color:var(--dsw-alias-label-primary)}
+    `;
 
     function ceInjectStyle() {
       const el = document.createElement('style');
@@ -4816,14 +4993,17 @@ window.__ModuleLoader__.load({
 
       // 弹窗金额注入：先拉单价，再监视弹窗出现 / 数值变化。
       disposes.push(startObserver(t));
+      disposes.push(startPillTimer(t));
       void fetchPricing(t);
       const poll = setInterval(function () { void fetchPricing(t); }, PRICING_POLL_MS);
       disposes.push(function () { clearInterval(poll); });
       resyncAll(t);
 
       return function () {
+        disposePills();
         for (const el of document.querySelectorAll(COST_SELECTOR)) removeInjected(el);
         pendingLists.clear();
+        pendingPills.clear();
         pendingT.clear();
         while (disposes.length) {
           const off = disposes.pop();
