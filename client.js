@@ -3065,7 +3065,6 @@ window.__ModuleLoader__.load({
       reload: '重新加载',
       reloadConfirm: '重新加载会丢弃当前未保存的修改，是否继续？',
       overwrite: '仍要保存（覆盖外部修改）',
-      revert: '撤销修改',
       save: '保存',
       saving: '保存中…',
       shortcutHint: 'Ctrl/⌘ + S 保存',
@@ -3092,7 +3091,6 @@ window.__ModuleLoader__.load({
       reload: 'Reload',
       reloadConfirm: 'Reloading discards your unsaved changes. Continue?',
       overwrite: 'Save anyway (overwrite external changes)',
-      revert: 'Discard changes',
       save: 'Save',
       saving: 'Saving…',
       shortcutHint: 'Ctrl/⌘ + S to save',
@@ -3738,6 +3736,7 @@ window.__ModuleLoader__.load({
       header.textContent = t('dialogSection');
       nodes.push(header);
       const dds = {};
+      const dts = {};
       for (const part of [
         ['cache', t('dlgCache'), false],
         ['input', t('dlgInput'), false],
@@ -3754,8 +3753,9 @@ window.__ModuleLoader__.load({
         }
         nodes.push(dt, dd);
         dds[part[0]] = dd;
+        dts[part[0]] = dt;
       }
-      return { nodes: nodes, dds: dds };
+      return { nodes: nodes, dds: dds, dts: dts };
     }
 
     function removeInjected(dl) {
@@ -3799,6 +3799,10 @@ window.__ModuleLoader__.load({
         dd.textContent = formatMoney(item[1]);
         dd.title = item[1].toFixed(6);
       }
+      // 与宿主的行显隐对齐：宿主没有缓存桶（缓存读写都为 0）时不渲染缓存行，我们也不显示「缓存 0」。
+      const hasCache = parsed.buckets.cacheRead > 0 || parsed.buckets.cacheWrite > 0;
+      state.dts.cache.hidden = !hasCache;
+      state.dds.cache.hidden = !hasCache;
     }
 
     /** 待刷新的 dl → 它对应的 locale 座位（不同宿主视图的 t 可能不同，按 dl 各自记）。 */
@@ -3887,7 +3891,7 @@ window.__ModuleLoader__.load({
      .ohce-hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
      .ohce-state{padding:24px 0;text-align:center;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
      .ohce-state-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}
-     .ohce-foot{position:sticky;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:10px 0 4px;background:var(--dsw-alias-bg-module-platform)}
+     .ohce-foot{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:4px 0 0}
      .ohce-status{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
      .ohce-status[data-dirty]{color:var(--dsw-alias-state-warn-label)}
      .ohce-status[data-saved]{color:var(--dsw-alias-state-success-primary)}
@@ -3905,6 +3909,35 @@ window.__ModuleLoader__.load({
      .ohce-file{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
      .ohce-file code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--dsw-alias-label-primary)}
      @media(max-width:420px){.ohce-prices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+     /* ── 用量弹窗注入行 ─────────────────────────────────────────
+        宿主 dl 用 CSS Module 类 .details 做 grid（minmax(76px,auto) minmax(0,1fr)），
+        我们的 dt/dd 是 dl 的直接子元素，自动参与网格；但颜色 / 右对齐 / tabular-nums /
+        margin:0 都挂在 .details dt / .details dd 这类哈希类上拿不到，这里按宿主
+        stat-dialog.module.css 的声明复刻一份。 */
+     dl[data-turn-usage-details] > [data-oh-cost],
+     dl[data-session-stats-usage] > [data-oh-cost]{margin:0;min-width:0}
+     dl[data-turn-usage-details] > [data-oh-cost][hidden],
+     dl[data-session-stats-usage] > [data-oh-cost][hidden]{display:none}
+     dl[data-turn-usage-details] > dt[data-oh-cost],
+     dl[data-session-stats-usage] > dt[data-oh-cost]{color:var(--dsw-alias-label-tertiary)}
+     dl[data-turn-usage-details] > dd[data-oh-cost],
+     dl[data-session-stats-usage] > dd[data-oh-cost]{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;text-align:right}
+     /* 分节标题：横跨两列，上方一条与宿主 .titleRule 同款的分隔线，与原生行拉开距离。 */
+     dl[data-turn-usage-details] > dt[data-oh-cost-header],
+     dl[data-session-stats-usage] > dt[data-oh-cost-header]{
+       grid-column:1 / -1;
+       margin-top:8px;
+       padding-top:8px;
+       border-top-width:0.5px;
+       border-top-style:solid;
+       border-top-color:var(--dsw-alias-border-l2);
+       color:var(--dsw-alias-label-primary);
+       font-weight:500;
+     }
+     /* 总量行加重，与弹窗标题同色。 */
+     dl[data-turn-usage-details] > dd[data-oh-cost-total],
+     dl[data-session-stats-usage] > dd[data-oh-cost-total]{color:var(--dsw-alias-label-primary);font-weight:500}
      `;
 
     function ceInjectStyle() {
@@ -4183,15 +4216,6 @@ window.__ModuleLoader__.load({
         }
       }, [saving, status, draft, server, dirty, conflict, t]);
 
-      const revert = function () {
-        if (!server) return;
-        draftBox.data = null;
-        draftBox.baseRevision = null;
-        setDraft(ceToDraft(server.data));
-        setConflict(null);
-        setNotice(null);
-      };
-
       const reload = function () {
         if (dirty && !window.confirm(t('reloadConfirm'))) return;
         draftBox.data = null;
@@ -4317,9 +4341,6 @@ window.__ModuleLoader__.load({
               'aria-live': 'polite',
             }, statusText, dirty && !conflict ? h('span', null, ' · ', t('shortcutHint')) : null),
             h('div', { className: 'ohce-actions' },
-              dirty
-                ? h('button', { type: 'button', className: 'ohce-btn', disabled: saving, onClick: revert }, t('revert'))
-                : null,
               h('button', {
                 type: 'button',
                 className: 'ohce-btn ohce-btn-primary',
