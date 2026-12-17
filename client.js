@@ -208,6 +208,15 @@ window.__ModuleLoader__.load({
 .sm-head-actions{display:flex;gap:8px;flex:none;align-items:center}
 .sm-title{font-size:19px;font-weight:700;line-height:1.3;margin:0}
 .sm-sub{font-size:12.5px;color:var(--dsw-alias-label-secondary);margin-top:3px;line-height:1.5}
+.sm-sub-meta{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:4px}
+.sm-sub-code{font-family:'SF Mono',ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dsw-alias-label-primary);word-break:break-all}
+.sm-sub-ro,.sm-sub-warn,.sm-sub-err{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.sm-sub-ro{color:var(--dsw-alias-label-secondary)}
+.sm-sub-warn{color:var(--dsw-alias-brand-primary)}
+.sm-sub-err{color:var(--dsw-static-danger)}
+.sm-sub-ro svg,.sm-sub-warn svg,.sm-sub-err svg{width:12px;height:12px}
+.sm-sub-sep{opacity:.45;padding:0 2px}
+.sm-sec-where{font-family:'SF Mono',ui-monospace,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);opacity:.85;margin-left:2px}
 .sm-actions{display:flex;gap:8px;flex:none;padding-top:2px}
 .sm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid transparent;padding:8px 14px;line-height:1.2;font-family:inherit;transition:background .15s,border-color .15s,box-shadow .15s,opacity .15s,filter .15s}
 .sm-btn:disabled{opacity:.55;cursor:default}
@@ -1013,7 +1022,7 @@ window.__ModuleLoader__.load({
       const handleConvert = async function () {
         const r = await SM_API.convert(directory, name);
         if (!r.ok || !r.data || !r.data.ok) { props.onToast('转换失败: ' + smError(r, ''), 'error'); return; }
-        props.onToast('已转换为目录束，现在可以添加脚本与引用文件');
+        props.onToast('已转换成目录形式，现在可以添加脚本与引用文件');
         props.onSkillChanged();
         setTreeSeq(function (n) { return n + 1; });
         setFileSeq(function (n) { return n + 1; });
@@ -1251,16 +1260,17 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sm-wb-tree-head' },
             h(IcFolder),
             h('span', { className: 'sm-wb-tree-head-name', title: name }, name + '/'),
-            tree ? h('span', { className: 'sm-count' }, String(fileEntries.length) + ' 个 · ' + fmtBytes(totalBytes)) : null,
+            tree && !isFlat ? h('span', { className: 'sm-count' }, String(fileEntries.length) + ' 个文件 · ' + fmtBytes(totalBytes)) : null,
             h('button', { className: 'sm-wb-act', title: '刷新', onClick: function () { setTreeSeq(function (n) { return n + 1; }); setFileSeq(function (n) { return n + 1; }); } }, h(IcRefresh))),
           isFlat
             ? h('div', { className: 'sm-wb-tree-scroll' },
                 h('div', { className: 'sm-wb-row sm-wb-row-on sm-wb-row-skill', style: { paddingLeft: '8px' } }, h(IcSkillMd), h('span', { className: 'sm-wb-row-name' }, 'SKILL.md'), h('span', { className: 'sm-wb-row-size' }, fmtBytes(file && file.size))),
                 h('div', { className: 'sm-wb-center', style: { height: 'auto', padding: '18px 12px' } },
-                  h('div', { className: 'sm-wb-center-sub' }, '单文件技能（', h('span', { className: 'sm-path' }, name + '.md'), '）没有附属目录。'),
+                  h('div', { className: 'sm-wb-center-sub' }, '单文件技能（', h('span', { className: 'sm-path' }, name + '.md'), '）只有一个文件，没有 scripts / references 等附属目录。'),
                   writable
-                    ? h('div', { className: 'sm-wb-center-actions' }, h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: handleConvert }, h(IcNewFolder), '转换为目录束'))
-                    : h('div', { className: 'sm-wb-center-sub' }, 'Agent 技能目录为只读，无法转换。')))
+                    ? [h('div', { className: 'sm-wb-center-actions', key: 'btn' }, h('button', { className: 'sm-btn sm-btn-ghost sm-btn-sm', onClick: handleConvert }, h(IcNewFolder), '转换成目录形式')),
+                       h('div', { className: 'sm-wb-center-sub', key: 'more' }, '转换后就能添加脚本与引用文件')]
+                    : h('div', { className: 'sm-wb-center-sub' }, '这个目录只读，无法转换。')))
             : treeLoading && !tree
               ? h('div', { className: 'sm-wb-center', style: { height: 'auto', padding: '18px' } }, h('span', { className: 'sm-spin' }))
               : treeRoot
@@ -1269,9 +1279,7 @@ window.__ModuleLoader__.load({
                     ignored.length ? h('div', { className: 'sm-wb-pre-note' }, '已忽略：' + ignored.join('、')) : null)
                 : null,
           treeFooter,
-          readOnly
-            ? h('div', { className: 'sm-wb-tree-hint' }, h(IcLock), ' Agent 技能目录由外部工具维护，这里只读：可以预览、复制、下载，不能编辑。')
-            : isFlat ? null
+          readOnly || isFlat ? null
               : h('div', { className: 'sm-wb-tree-hint' }, '改 ', h('b', null, 'SKILL.md'), '：宿主下次查找技能即生效；改脚本 / 引用：模型下次读取即生效。可以把文件拖到右侧上传。'));
       }
 
@@ -1290,8 +1298,42 @@ window.__ModuleLoader__.load({
 
       const hardIssues = (skill && skill.issues || []).filter(function (i) { return i.hard; });
 
+      // 页头副标题：一行人话说清「在哪 · 能不能改 · 有什么」，不再堆术语 chip
+      const joinParts = function (parts) {
+        const out = [];
+        parts.filter(Boolean).forEach(function (part, i) {
+          if (i > 0) out.push(h('span', { key: 'sep' + i, className: 'sm-sub-sep' }, '·'));
+          out.push(part);
+        });
+        return out;
+      };
+      const breakdown = skill && skill.files ? [
+        skill.files.scripts ? '脚本 ' + skill.files.scripts : null,
+        skill.files.references ? '引用 ' + skill.files.references : null,
+        skill.files.assets ? '资源 ' + skill.files.assets : null,
+        skill.files.other ? '其它 ' + skill.files.other : null,
+      ].filter(Boolean).join(' · ') : '';
+      const skillSub = !isCreate && skill ? h('span', { className: 'sm-sub-meta' }, joinParts([
+        h('span', { key: 'path', className: 'sm-sub-code', title: skill.displayPath }, skill.displayPath || ''),
+        readOnly
+          ? h('span', { key: 'ro', className: 'sm-sub-ro' }, h(IcLock), '只读 · 由外部工具维护，这里只能查看')
+          : null,
+        isFlat
+          ? h('span', { key: 'fmt' }, '单文件技能，没有附属文件')
+          : h('span', { key: 'fmt' }, skill.files && skill.files.count
+            ? 'SKILL.md + ' + skill.files.count + ' 个附属文件' + (breakdown ? '（' + breakdown + '）' : '')
+            : '只有 SKILL.md'),
+        skill.frontmatter && skill.frontmatter.modelInvocable === false
+          ? h('span', { key: 'mi', className: 'sm-sub-warn', title: 'frontmatter 里 disable-model-invocation: true' }, '模型不可调用')
+          : null,
+        skill.frontmatter && skill.frontmatter.userInvocable === false
+          ? h('span', { key: 'ui', className: 'sm-sub-warn', title: 'frontmatter 里 user-invocable: false' }, '用户不可调用')
+          : null,
+        hardIssues.length ? h('span', { key: 'hi', className: 'sm-sub-err' }, h(IcWarn), '宿主未识别') : null,
+      ])) : null;
+
       return h(SmPage, { fill: true, wide: true, toast: props.toast },
-        h(SmPageHead, { onBack: requestBack, title: isCreate ? '创建技能' : (skill.skillName || name), sub: isCreate ? '查看与创建是同一个工作台：先写 SKILL.md，创建后再添加脚本与引用文件' : '技能工作台' }, headChildren),
+        h(SmPageHead, { onBack: requestBack, title: isCreate ? '创建技能' : (skill.skillName || name), sub: isCreate ? '先写 SKILL.md，创建后可以继续添加脚本与引用文件' : skillSub }, headChildren),
         isCreate
           ? h('div', { className: 'sm-wb-name' },
               h('label', { htmlFor: 'sm-new-name' }, '目录名'),
@@ -1300,16 +1342,9 @@ window.__ModuleLoader__.load({
                 value: newName, onChange: onNewNameChange,
               }),
               h('span', { className: 'sm-chip ' + (newNameTrim && !nameOk ? 'sm-chip-error' : 'sm-chip-idle') }, newNameTrim && !nameOk ? '需为 kebab-case' : 'kebab-case'),
-              newTouched && !newNameTrim ? h('div', { className: 'sm-wb-name-err' }, '目录名不能为空') : null,
+               newTouched && !newNameTrim ? h('div', { className: 'sm-wb-name-err' }, '目录名不能为空') : null,
               newTouched && newNameTrim && !nameOk ? h('div', { className: 'sm-wb-name-err' }, '仅限小写字母、数字与连字符') : null)
-          : h('div', { className: 'sm-wb-meta' },
-              h('span', { className: 'sm-chip sm-chip-idle' }, readOnly ? h(IcLock) : null, readOnly ? ' Agent 技能目录' : 'DSH 技能目录'),
-              h('span', { className: 'sm-chip sm-chip-idle' }, isFlat ? '单文件' : '目录束'),
-              skill.files && skill.files.count ? h('span', { className: 'sm-chip sm-chip-idle' }, '附属 ' + skill.files.count + ' 个文件') : null,
-              skill.frontmatter && skill.frontmatter.modelInvocable === false ? h('span', { className: 'sm-chip sm-chip-warn', title: 'disable-model-invocation: true' }, '模型不可调用') : null,
-              skill.frontmatter && skill.frontmatter.userInvocable === false ? h('span', { className: 'sm-chip sm-chip-warn', title: 'user-invocable: false' }, '用户不可调用') : null,
-              hardIssues.length ? h('span', { className: 'sm-chip sm-chip-error', title: hardIssues.map(function (i) { return i.message; }).join('\n') }, h(IcWarn), '宿主未识别') : null,
-              h('span', { className: 'sm-path' }, skill.displayPath || '')),
+          : null,
         !isCreate && skill ? h(IssuesBanner, { issues: skill.issues }) : null,
         h('div', {
           className: 'sm-wb-body',
@@ -1651,11 +1686,12 @@ window.__ModuleLoader__.load({
       const dshSkills = skills.filter(function (s) { return s.directory === 'dsh' && matches(s); });
       const agentSkills = skills.filter(function (s) { return s.directory === 'agent' && matches(s); });
 
-      const renderSection = function (title, list, dir, emptyHint) {
+      const renderSection = function (title, list, dir, emptyHint, where) {
         return h('div', { className: 'sm-section', key: dir },
           h('div', { className: 'sm-sec-head' },
             h('span', { className: 'sm-sec-title' }, title),
-            h('span', { className: 'sm-count' }, String(list.length))),
+            h('span', { className: 'sm-count' }, String(list.length)),
+            where ? h('span', { className: 'sm-sec-where' }, where) : null),
           loading
             ? h('div', null,
                 h('div', { className: 'sm-skel' }),
@@ -1762,8 +1798,8 @@ window.__ModuleLoader__.load({
                 onChange: function (e) { setQuery(e.target.value); },
               }))
           : null,
-        renderSection('DSH 技能目录', dshSkills, 'dsh', '点击右上角「创建技能」或「导入」开始'),
-        renderSection('Agent 技能目录', agentSkills, 'agent', '该目录由外部工具维护，这里只读'),
+        renderSection('DSH 技能', dshSkills, 'dsh', '点击右上角「创建技能」或「导入」开始', '$DSH_HOME/skills'),
+        renderSection('Agent 技能', agentSkills, 'agent', '这个目录由外部工具维护，这里只读', '~/.agents/skills · 只读'),
         pendingDelete
           ? h('div', { className: 'sm-confirm' },
               h('div', { className: 'sm-confirm-main' },
@@ -1851,17 +1887,17 @@ window.__ModuleLoader__.load({
     const FM_COLLAPSE_MS = 200;
     const FM_LEAVE_MS = 260; // mobile sheet close safety timeout
     /** Collapsed capsule (free-floating): CPU + memory gauges side by side,
-     *  plus a third thermometer ring while the host reports temperatures. */
+     *  plus a third GPU ring while the host reports GPU usage. */
     const FM_CAPSULE_W = 68;
-    const FM_CAPSULE_W_TEMP = 92; // 3 × 28px gauge + 2 × 4px gap
+    const FM_CAPSULE_W_GPU = 92; // 3 × 28px gauge + 2 × 4px gap
     const FM_CAPSULE_H = 36;
     /** Docked shapes. Top/bottom edges get a flat strip (gauges in a row);
-     *  left/right edges get a slim strip (gauges stacked). Same temp growth. */
+     *  left/right edges get a slim strip (gauges stacked). Same GPU growth. */
     const FM_DOCK_H = 34; // strip height, top / bottom
     const FM_DOCK_V_W = 36; // strip width, left / right
-    /** Whether the host currently reports temperatures; fmCapsuleSize grows
+    /** Whether the host currently reports GPU usage; fmCapsuleSize grows
      *  every capsule shape by one ring in that case. Single-instance UI. */
-    let fmHasTemp = false;
+    let fmHasGpu = false;
     /** Snap zone: dropping the capsule within this distance of an edge
      *  docks it to that edge (nearest edge wins at corners). */
     const FM_DOCK_DIST = 24;
@@ -1947,11 +1983,6 @@ window.__ModuleLoader__.load({
       return parts.join(' · ');
     }
 
-    /** Map a temperature onto the 0–100 gauge arc (20 °C … 100 °C). */
-    function fmTempPct(v) {
-      return Number.isFinite(v) ? ((v - 20) / 80) * 100 : NaN;
-    }
-
     /** Row-head value for the temperature block: say which reading it is. */
     function fmTempHead(temp, t) {
       if (Number.isFinite(temp?.cpu)) return `${t('cpu')} ${fmFmtTemp(temp.cpu)}`;
@@ -2031,7 +2062,7 @@ window.__ModuleLoader__.load({
 
     /** Box size of the capsule in its current mode (docked edge or free). */
     function fmCapsuleSize(dock) {
-      const w = fmHasTemp ? FM_CAPSULE_W_TEMP : FM_CAPSULE_W;
+      const w = fmHasGpu ? FM_CAPSULE_W_GPU : FM_CAPSULE_W;
       if (dock === 'top' || dock === 'bottom') return { w, h: FM_DOCK_H };
       if (dock === 'left' || dock === 'right') return { w: FM_DOCK_V_W, h: w };
       return { w, h: FM_CAPSULE_H };
@@ -2252,8 +2283,11 @@ window.__ModuleLoader__.load({
       h('rect', { x: '2', y: '7', width: '20', height: '10', rx: '2' }),
       h('path', { d: 'M6 17v3M10 17v3M14 17v3M18 17v3M6 10v4M10 10v4M14 10v4M18 10v4' }),
     );
-    const FmIcTemp = () => h('svg', { viewBox: '0 0 24 24', width: '11', height: '11', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true },
-      h('path', { d: 'M14 14.76V5a2 2 0 0 0-4 0v9.76a4 4 0 1 0 4 0z' }),
+    /** GPU icon: a graphics card — fan on the left, heatsink fins on the right. */
+    const FmIcGpu = () => h('svg', { viewBox: '0 0 24 24', width: '11', height: '11', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true },
+      h('rect', { x: '2', y: '6', width: '20', height: '12', rx: '2' }),
+      h('circle', { cx: '9', cy: '12', r: '3.5' }),
+      h('path', { d: 'M16 9.5v5M19.5 9.5v5' }),
     );
 
     /**
@@ -2285,7 +2319,7 @@ window.__ModuleLoader__.load({
             transform: 'rotate(-90 14 14)',
             className: 'fmon-gauge-arc',
           })),
-        kind === 'cpu' ? h(FmIcCpu) : kind === 'temp' ? h(FmIcTemp) : h(FmIcMem),
+        kind === 'cpu' ? h(FmIcCpu) : kind === 'gpu' ? h(FmIcGpu) : h(FmIcMem),
       );
     }
 
@@ -2381,10 +2415,9 @@ window.__ModuleLoader__.load({
       const [sample, setSample] = useState(null);
       const [history, setHistory] = useState([]);
       // Derived sample values. Declared before every effect below: the
-      // clamp effect's deps array reads `hasTemp` during render.
-      const hasTemp = !!(sample?.temp);
-      const tempC = sample?.temp ? (sample.temp.cpu ?? sample.temp.max) : null;
-      fmHasTemp = hasTemp;
+      // clamp effect's deps array reads `hasGpu` during render.
+      const hasGpu = !!sample?.gpu;
+      fmHasGpu = hasGpu;
       // User intent: expanded vs collapsed.
       const [expanded, setExpanded] = useState(false);
       // Desktop single-window morph state machine:
@@ -2513,7 +2546,7 @@ window.__ModuleLoader__.load({
       }, []);
 
       // Clamp a position restored from localStorage (on mount, and whenever
-      // the temperature gauge appears/disappears and reshapes the capsule):
+      // the GPU gauge appears/disappears and reshapes the capsule):
       // the window may have been resized since the position was saved.
       useEffect(() => {
         setPos((p) => {
@@ -2524,7 +2557,7 @@ window.__ModuleLoader__.load({
             : (() => { const c = fmClampBox(p.x, p.y, size.w, size.h); return { x: c.x, y: c.y, dock: null }; })();
           return next.x === p.x && next.y === p.y && next.dock === p.dock ? p : next;
         });
-      }, [hasTemp]);
+      }, [hasGpu]);
 
       // Escape collapses an expanded panel.
       useEffect(() => {
@@ -2935,12 +2968,12 @@ window.__ModuleLoader__.load({
             ? h('div', { className: capsuleLayerClasses, 'aria-hidden': phase !== 'collapsed' },
                 h(FmGauge, { kind: 'cpu', pct: cpu, label: t('cpu') }),
                 h(FmGauge, { kind: 'mem', pct: mem, label: t('memory') }),
-                hasTemp
+                hasGpu
                   ? h(FmGauge, {
-                      kind: 'temp',
-                      pct: fmTempPct(tempC),
-                      label: t('temperature'),
-                      text: Number.isFinite(tempC) ? `${tempC.toFixed(1)}°C` : '—',
+                      kind: 'gpu',
+                      pct: sample.gpu.busy,
+                      label: t('gpu'),
+                      text: fmGpuText(sample.gpu),
                     })
                   : null,
               )

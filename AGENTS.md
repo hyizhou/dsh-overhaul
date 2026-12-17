@@ -7,7 +7,7 @@
 | 功能点 | 组件行 id | 子路径插件 | 说明 |
 | --- | --- | --- | --- |
 | 技能管理器 | `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` | 技能列表 + 技能工作台（查看 = 创建同一页面，管理整个技能目录而不只是 SKILL.md），ZIP 导入 / 导出 |
-| 浮窗资源监控 | `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 半透明胶囊浮窗显示 CPU / 内存 / 温度 / GPU 等 |
+| 浮窗资源监控 | `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 半透明胶囊浮窗，环形仪表显示 CPU / 内存 / GPU 占用，展开看温度传感器、磁盘、网络等 |
 | 隐藏登录入口 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` | 对称开关：开 → 禁用宿主账号插件组 |
 | 个性化（设置页编辑全局 `AGENTS.md`） | `dsh-overhaul-personalization` | `dsh-overhaul/personalization` | 设置导航加「个性化」页，手动保存、并发冲突检测 |
 
