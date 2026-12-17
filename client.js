@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } = React;
+    const { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useId } = React;
 
     const FEATURES_POLL_MS = 5000;
 
@@ -3540,7 +3540,7 @@ window.__ModuleLoader__.load({
       save: '保存',
       saving: '保存中…',
       shortcutHint: 'Ctrl/⌘ + S 保存',
-      estimateHint: '单价均为每 100 万 token 的金额；未填写的单价按 0 计算，「缓存写入」未填时按「输入」单价计算。金额是本地估算，不是账单。整行留空的模型不会保存。',
+      estimateHint: '单价均为每 100 万 token 的金额；未填写的单价按 0 计算，「缓存写入」未填时按「输入」单价计算。金额是本地估算，不是账单。整行留空的模型不会保存。输入框不响应滚轮，请直接键入数字。',
       effectHint: '保存后对新打开的用量弹窗立即生效；已经打开的弹窗关掉再打开即可刷新。',
       dialogSection: '预估金额',
       dlgCache: '缓存',
@@ -3577,7 +3577,7 @@ window.__ModuleLoader__.load({
       save: 'Save',
       saving: 'Saving…',
       shortcutHint: 'Ctrl/⌘ + S to save',
-      estimateHint: 'All prices are per 1M tokens; empty prices count as 0, and an empty "cache write" price falls back to the input price. Amounts are local estimates, not a bill. Models left entirely empty are not saved.',
+      estimateHint: 'All prices are per 1M tokens; empty prices count as 0, and an empty "cache write" price falls back to the input price. Amounts are local estimates, not a bill. Models left entirely empty are not saved. Inputs ignore the mouse wheel; type the number directly.',
       effectHint: 'Savings apply to newly opened usage dialogs immediately; close and reopen one to refresh.',
       dialogSection: 'Estimated cost',
       dlgCache: 'Cache',
@@ -3862,26 +3862,28 @@ window.__ModuleLoader__.load({
     // ── 设置页 ──────────────────────────────────────────────────
 
     const CE_CSS = `
-     .ohce-section{display:flex;flex-direction:column;gap:20px;width:100%;min-width:0;max-width:860px;padding:8px 0;color:var(--dsw-alias-label-primary)}
+     /* 与宿主设置页同宽（AgentPresetSection 等为 720px），避免撑出设置窗口。 */
+     .ohce-section{display:flex;flex-direction:column;gap:20px;width:100%;min-width:0;max-width:720px;padding:8px 0;color:var(--dsw-alias-label-primary)}
      .ohce-title{margin:0;font-size:18px;line-height:28px;font-weight:500}
      .ohce-intro{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-tertiary)}
      .ohce-group{display:flex;flex-direction:column;gap:8px;min-width:0}
      .ohce-group-title{display:flex;align-items:baseline;gap:10px;font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-secondary)}
      .ohce-group-title small{font-weight:400;font-size:12px;color:var(--dsw-alias-label-tertiary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
      .ohce-table{display:flex;flex-direction:column;gap:6px}
-     .ohce-head,.ohce-row{display:grid;grid-template-columns:minmax(180px,1.4fr) repeat(4,minmax(96px,1fr)) 22px;gap:8px;align-items:center}
-     .ohce-head{padding:0 4px 2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-     .ohce-head .ohce-head-default{justify-self:center}
-     .ohce-row{padding:6px 8px;border-radius:var(--dsw-radius-md,8px)}
+     /* 两行式：上行 模型名 + ★，下行 4 个单价框平均分；minmax(0,1fr) 保证窄窗口下也不撑破容器。 */
+     .ohce-row{display:grid;grid-template-columns:minmax(0,1fr) 22px;grid-template-rows:auto auto;gap:6px 10px;align-items:center;padding:8px 10px;border-radius:var(--dsw-radius-md,8px);min-width:0}
      .ohce-row[data-dirty]{background:var(--dsw-alias-interactive-bg-hover)}
      .ohce-model{display:flex;flex-direction:column;gap:1px;min-width:0}
      .ohce-model-name{font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
      .ohce-model-key{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+     .ohce-prices{grid-column:1 / -1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;min-width:0}
+     .ohce-cell{display:flex;flex-direction:column;gap:3px;min-width:0}
+     .ohce-cell label{font-size:11px;line-height:14px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
      .ohce-input{box-sizing:border-box;width:100%;min-width:0;padding:5px 8px;border-radius:var(--dsw-radius-sm,6px);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:18px;font-variant-numeric:tabular-nums;-moz-appearance:textfield}
      .ohce-input::-webkit-outer-spin-button,.ohce-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
      .ohce-input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
      .ohce-input::placeholder{color:var(--dsw-alias-label-tertiary);opacity:.7}
-     .ohce-radio{justify-self:center;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+     .ohce-radio{grid-column:2;grid-row:1;justify-self:center;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
      .ohce-hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
      .ohce-state{padding:24px 0;text-align:center;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
      .ohce-state-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}
@@ -3902,7 +3904,7 @@ window.__ModuleLoader__.load({
      .ohce-conflict-actions{display:flex;gap:8px;flex-wrap:wrap}
      .ohce-file{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
      .ohce-file code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--dsw-alias-label-primary)}
-     @media(max-width:640px){.ohce-head{display:none}.ohce-row{grid-template-columns:1fr 22px;gap:6px}.ohce-model{grid-column:1}.ohce-radio{grid-column:2;grid-row:1}.ohce-row input.ohce-input{grid-column:1 / -1}}
+     @media(max-width:420px){.ohce-prices{grid-template-columns:repeat(2,minmax(0,1fr))}}
      `;
 
     function ceInjectStyle() {
@@ -4038,17 +4040,37 @@ window.__ModuleLoader__.load({
     }
 
     function PriceCell(props) {
-      return h('input', {
-        className: 'ohce-input',
-        type: 'number',
-        min: 0,
-        step: 'any',
-        inputMode: 'decimal',
-        placeholder: '—',
-        'aria-label': props.label,
-        value: props.value,
-        onChange: function (e) { props.onChange(e.target.value); },
-      });
+      const ref = useRef(null);
+      const autoId = useId();
+      // 禁掉 <input type=number> 的滚轮改值：React 的 onWheel 是 passive 监听，preventDefault 无效，
+      // 必须原生 addEventListener('wheel', …, { passive: false })。无论是否聚焦，滚轮都不改金额；
+      // 聚焦状态下顺手 blur，让页面继续正常滚动而不是被卡在输入框里。
+      useEffect(function () {
+        const el = ref.current;
+        if (!el) return undefined;
+        const onWheel = function (e) {
+          e.preventDefault();
+          if (el.ownerDocument.activeElement === el) el.blur();
+        };
+        el.addEventListener('wheel', onWheel, { passive: false });
+        return function () { el.removeEventListener('wheel', onWheel); };
+      }, []);
+      const id = 'ohce-' + autoId.replace(/[^a-zA-Z0-9_-]/g, '');
+      return h('div', { className: 'ohce-cell' },
+        h('label', { htmlFor: id, title: props.label }, props.text),
+        h('input', {
+          ref: ref,
+          id: id,
+          className: 'ohce-input',
+          type: 'number',
+          min: 0,
+          step: 'any',
+          inputMode: 'decimal',
+          placeholder: '—',
+          'aria-label': props.label,
+          value: props.value,
+          onChange: function (e) { props.onChange(e.target.value); },
+        }));
     }
 
     function CostEstimateSection(props) {
@@ -4236,6 +4258,7 @@ window.__ModuleLoader__.load({
           const cells = PRICE_FIELDS.map(function (field) {
             return h(PriceCell, {
               key: field,
+              text: t(field === 'input' ? 'priceInput' : field === 'cacheRead' ? 'priceCacheRead' : field === 'cacheWrite' ? 'priceCacheWrite' : 'priceOutput'),
               label: row.name + ' · ' + t(field === 'input' ? 'priceInput' : field === 'cacheRead' ? 'priceCacheRead' : field === 'cacheWrite' ? 'priceCacheWrite' : 'priceOutput'),
               value: entry[field] || '',
               onChange: function (v) { setPrice(row.key, field, v); },
@@ -4245,7 +4268,6 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ohce-model', title: row.key },
               h('span', { className: 'ohce-model-name' }, row.name),
               row.name !== row.model ? h('span', { className: 'ohce-model-key' }, row.model) : null),
-            cells,
             h('input', {
               className: 'ohce-radio',
               type: 'radio',
@@ -4254,20 +4276,12 @@ window.__ModuleLoader__.load({
               checked: draft.defaultKey === row.key,
               disabled: !liveEntry,
               onChange: function () { setDefault(row.key); },
-            }));
+            }),
+            h('div', { className: 'ohce-prices' }, cells));
         };
-
-        const header = h('div', { className: 'ohce-head', 'aria-hidden': 'true' },
-          h('span', null),
-          h('span', null, t('priceInput')),
-          h('span', null, t('priceCacheRead')),
-          h('span', null, t('priceCacheWrite')),
-          h('span', null, t('priceOutput')),
-          h('span', { className: 'ohce-head-default', title: t('defaultHint') }, '★'));
 
         body = h(React.Fragment, null,
           h('div', { className: 'ohce-table', role: 'table' },
-            header,
             groups.length === 0
               ? h('div', { className: 'ohce-state' }, t('emptyCatalog'))
               : groups.map(function (g) {
