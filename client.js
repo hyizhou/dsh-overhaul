@@ -9,7 +9,7 @@
  * Client 周期期探测各功能点的 Host 路由是否存活：
  *   - /skill-manager/ping             存活 → 挂载侧栏“技能”面板图标 + 主栏管理面板
  *   - /api/float-monitor/snapshot    存活 → 挂载 shell.overlay 半透明资源胶囊浮窗
- *   - /api/personalization/agents-md 存活 → 设置导航加「个性化」页（编辑全局 AGENTS.md）
+ *   - /api/global-prompt/agents-md 存活 → 设置导航加「全局提示词」页（编辑全局 AGENTS.md）
  *   - /api/cost-estimate/pricing     存活 → 设置导航加「金额预估」页（模型单价），
  *                                      并在用量弹窗里注入预估金额行
  * （Login Hider 为纯 Host 侧功能点，无需 Client 探测——
@@ -3037,17 +3037,17 @@ window.__ModuleLoader__.load({
     }), // ← floatMonitor
 
     // ══════════════════════════════════════════════════════════════
-    // Section 3: Personalization（设置 → 个性化：编辑全局 AGENTS.md）
+    // Section 3: GlobalPrompt（设置 → 全局提示词：编辑全局 AGENTS.md）
     // ================================================================
 
-    personalization: defineFeature('personalization', function () {
-    const PZ_API = '/api/personalization/agents-md';
-    const NS = 'personalization';
-    const SECTION_ID = 'dsh-overhaul-personalization';
+    globalPrompt: defineFeature('globalPrompt', function () {
+    const GP_API = '/api/global-prompt/agents-md';
+    const NS = 'globalPrompt';
+    const SECTION_ID = 'dsh-overhaul-global-prompt';
 
-    const pzZh = {
-      navTitle: '个性化',
-      title: '个性化',
+    const gpZh = {
+      navTitle: '全局提示词',
+      title: '全局提示词',
       intro: '编辑 DSH 的全局指令文件。每个会话开始时都会把它注入给模型，对所有工作区生效。',
       fileLabel: '文件',
       fileMissing: '文件尚不存在，首次保存时自动创建。',
@@ -3071,9 +3071,9 @@ window.__ModuleLoader__.load({
       editorLabel: '全局指令 AGENTS.md 内容',
       effectHint: '只在点击「保存」时写入，不会自动保存。保存后对新会话立即生效；已打开的会话会在下一次读写文件后刷新。',
     };
-    const pzEn = {
-      navTitle: 'Personalization',
-      title: 'Personalization',
+    const gpEn = {
+      navTitle: 'Global Prompt',
+      title: 'Global Prompt',
       intro: 'Edit the DSH global instruction file. It is injected into every session when the session starts and applies to all workspaces.',
       fileLabel: 'File',
       fileMissing: 'The file does not exist yet; it is created on the first save.',
@@ -3106,50 +3106,50 @@ window.__ModuleLoader__.load({
 
     // ── 样式（一次性注入，主题 token 与官方设置页对齐）──────────
 
-    const PZ_CSS = `
- .ohpz-section{display:flex;flex-direction:column;gap:24px;width:100%;min-width:0;max-width:760px;padding:8px 0;color:var(--dsw-alias-label-primary)}
- .ohpz-title{margin:0;font-size:18px;line-height:28px;font-weight:500}
- .ohpz-intro{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-tertiary)}
- .ohpz-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
- .ohpz-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
- .ohpz-meta code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--dsw-alias-label-primary)}
- .ohpz-warn{color:var(--dsw-alias-state-warn-label)}
- .ohpz-editor{box-sizing:border-box;width:100%;min-height:320px;max-height:60vh;resize:vertical;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:2}
- .ohpz-editor:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
- .ohpz-foot{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
- .ohpz-status{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
- .ohpz-status[data-dirty]{color:var(--dsw-alias-state-warn-label)}
- .ohpz-status[data-saved]{color:var(--dsw-alias-state-success-primary)}
- .ohpz-status[data-error]{color:var(--dsw-alias-state-error-primary)}
- .ohpz-actions{display:flex;gap:8px;margin-left:auto}
- .ohpz-btn{padding:5px 14px;border-radius:var(--dsw-radius-sm,6px);border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
- @media(hover:hover){.ohpz-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}
- .ohpz-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
- .ohpz-btn:disabled{opacity:.5;cursor:default}
+    const GP_CSS = `
+ .ohgp-section{display:flex;flex-direction:column;gap:24px;width:100%;min-width:0;max-width:760px;padding:8px 0;color:var(--dsw-alias-label-primary)}
+ .ohgp-title{margin:0;font-size:18px;line-height:28px;font-weight:500}
+ .ohgp-intro{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-tertiary)}
+ .ohgp-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px;border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill)}
+ .ohgp-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+ .ohgp-meta code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--dsw-alias-label-primary)}
+ .ohgp-warn{color:var(--dsw-alias-state-warn-label)}
+ .ohgp-editor{box-sizing:border-box;width:100%;min-height:320px;max-height:60vh;resize:vertical;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:2}
+ .ohgp-editor:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
+ .ohgp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+ .ohgp-status{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+ .ohgp-status[data-dirty]{color:var(--dsw-alias-state-warn-label)}
+ .ohgp-status[data-saved]{color:var(--dsw-alias-state-success-primary)}
+ .ohgp-status[data-error]{color:var(--dsw-alias-state-error-primary)}
+ .ohgp-actions{display:flex;gap:8px;margin-left:auto}
+ .ohgp-btn{padding:5px 14px;border-radius:var(--dsw-radius-sm,6px);border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}
+ @media(hover:hover){.ohgp-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}
+ .ohgp-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+ .ohgp-btn:disabled{opacity:.5;cursor:default}
  /* 与官方 Button 的 primary 变体同一组 token：深色模式下 primary-fill 是浅色、
     前景随之变深，用 label-on-color 会出现"白字配浅底"而看不见。 */
- .ohpz-btn-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}
- @media(hover:hover){.ohpz-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover);color:var(--dsw-alias-label-primary-foreground)}}
- .ohpz-conflict{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-module-platform);font-size:12px;line-height:18px;color:var(--dsw-alias-state-warn-label)}
-.ohpz-conflict-current{color:var(--dsw-alias-label-secondary)}
- .ohpz-conflict-actions{display:flex;gap:8px;flex-wrap:wrap}
- .ohpz-hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
- .ohpz-state{padding:24px 0;text-align:center;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
- .ohpz-state-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}
+ .ohgp-btn-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}
+ @media(hover:hover){.ohgp-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover);color:var(--dsw-alias-label-primary-foreground)}}
+ .ohgp-conflict{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-module-platform);font-size:12px;line-height:18px;color:var(--dsw-alias-state-warn-label)}
+.ohgp-conflict-current{color:var(--dsw-alias-label-secondary)}
+ .ohgp-conflict-actions{display:flex;gap:8px;flex-wrap:wrap}
+ .ohgp-hint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+ .ohgp-state{padding:24px 0;text-align:center;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}
+ .ohgp-state-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}
  `;
 
     /** 注入一次样式；返回清理函数。 */
-    function pzInjectStyle() {
+    function gpInjectStyle() {
       const el = document.createElement('style');
-      el.setAttribute('data-dsh-overhaul', 'personalization');
-      el.textContent = PZ_CSS;
+      el.setAttribute('data-dsh-overhaul', 'global-prompt');
+      el.textContent = GP_CSS;
       document.head.appendChild(el);
       return function () { el.remove(); };
     }
 
     // ── 导航图标（settings.section.icon，id 与 section 一致）──────
 
-    function PzNavIcon(props) {
+    function GpNavIcon(props) {
       const size = typeof props.size === 'number' ? props.size : 16;
       return h('svg', {
         viewBox: '0 0 24 24', width: size, height: size, fill: 'none',
@@ -3172,12 +3172,12 @@ window.__ModuleLoader__.load({
     // ── 设置页：全局 AGENTS.md 编辑器 ─────────────────────────────
 
     /** UTF-8 字节数（与 Host 的 Buffer.byteLength 口径一致）。 */
-    function pzByteLength(text) {
+    function gpByteLength(text) {
       return new TextEncoder().encode(text).length;
     }
 
     /** 把 Host 的 revision（"<mtimeMs>-<size>"）讲成人话；解析不了就只说字节数。 */
-    function pzDescribeSnapshot(snapshot, t) {
+    function gpDescribeSnapshot(snapshot, t) {
       if (!snapshot) return '';
       const bytes = typeof snapshot.bytes === 'number' ? snapshot.bytes : null;
       const matched = typeof snapshot.revision === 'string' ? /^(\d+)-(\d+)$/.exec(snapshot.revision) : null;
@@ -3189,7 +3189,7 @@ window.__ModuleLoader__.load({
       return bytes === null ? '' : t('bytes', { bytes: bytes });
     }
 
-    function PersonalizationSection(props) {
+    function GlobalPromptSection(props) {
       const t = props.t;
 
       /** 最近一次从 Host 拿到的文件快照。 */
@@ -3211,7 +3211,7 @@ window.__ModuleLoader__.load({
         setStatus('loading');
         setLoadError('');
         try {
-          const res = await fetch(PZ_API, { cache: 'no-store' });
+          const res = await fetch(GP_API, { cache: 'no-store' });
           const data = await res.json().catch(function () { return null; });
           if (!res.ok || !data || data.ok !== true) {
             throw new Error((data && data.error) || ('HTTP ' + res.status));
@@ -3232,7 +3232,7 @@ window.__ModuleLoader__.load({
       useEffect(function () { void load(); }, [load]);
 
       const dirty = status === 'ready' && draft !== null && draft !== server.content;
-      const draftBytes = draft === null ? 0 : pzByteLength(draft);
+      const draftBytes = draft === null ? 0 : gpByteLength(draft);
       const budget = server && typeof server.budgetBytes === 'number' ? server.budgetBytes : 65536;
       const overBudget = draftBytes > budget;
 
@@ -3255,7 +3255,7 @@ window.__ModuleLoader__.load({
         try {
           const body = { content: draft };
           if (!force) body.expectedRevision = draftBox.baseRevision || server.revision;
-          const res = await fetch(PZ_API, {
+          const res = await fetch(GP_API, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json; charset=utf-8' },
             body: JSON.stringify(body),
@@ -3349,12 +3349,12 @@ window.__ModuleLoader__.load({
 
       let body;
       if (status === 'loading') {
-        body = h('div', { className: 'ohpz-state', role: 'status' }, t('loading'));
+        body = h('div', { className: 'ohgp-state', role: 'status' }, t('loading'));
       } else if (status === 'error') {
-        body = h('div', { className: 'ohpz-state', role: 'alert' },
+        body = h('div', { className: 'ohgp-state', role: 'alert' },
           t('loadFailed', { error: loadError }),
-          h('div', { className: 'ohpz-state-actions' },
-            h('button', { type: 'button', className: 'ohpz-btn', onClick: reload }, t('reload'))));
+          h('div', { className: 'ohgp-state-actions' },
+            h('button', { type: 'button', className: 'ohgp-btn', onClick: reload }, t('reload'))));
       } else {
         const meta = [];
         if (server.display) {
@@ -3362,18 +3362,18 @@ window.__ModuleLoader__.load({
         }
         meta.push(h('span', { key: 'bytes' }, t('bytes', { bytes: draftBytes })));
         if (overBudget) {
-          meta.push(h('span', { key: 'budget', className: 'ohpz-warn', role: 'alert' }, t('overBudget', { budget: budget })));
+          meta.push(h('span', { key: 'budget', className: 'ohgp-warn', role: 'alert' }, t('overBudget', { budget: budget })));
         } else {
           meta.push(h('span', { key: 'budget' }, t('budget', { budget: budget })));
         }
         if (!server.exists) {
-          meta.push(h('span', { key: 'missing', className: 'ohpz-warn' }, t('fileMissing')));
+          meta.push(h('span', { key: 'missing', className: 'ohgp-warn' }, t('fileMissing')));
         }
 
-        body = h('div', { className: 'ohpz-card' },
-          h('div', { className: 'ohpz-meta' }, meta),
+        body = h('div', { className: 'ohgp-card' },
+          h('div', { className: 'ohgp-meta' }, meta),
           h('textarea', {
-            className: 'ohpz-editor',
+            className: 'ohgp-editor',
             value: draft,
             onChange: onChange,
             onKeyDown: onKeyDown,
@@ -3382,48 +3382,48 @@ window.__ModuleLoader__.load({
             readOnly: saving,
           }),
           conflict
-            ? h('div', { className: 'ohpz-conflict', role: 'alert' },
+            ? h('div', { className: 'ohgp-conflict', role: 'alert' },
                 h('div', null, t('conflict')),
-                pzDescribeSnapshot(conflict, t)
-                  ? h('div', { className: 'ohpz-conflict-current' }, pzDescribeSnapshot(conflict, t))
+                gpDescribeSnapshot(conflict, t)
+                  ? h('div', { className: 'ohgp-conflict-current' }, gpDescribeSnapshot(conflict, t))
                   : null,
-                h('div', { className: 'ohpz-conflict-actions' },
-                  h('button', { type: 'button', className: 'ohpz-btn', disabled: saving, onClick: reload }, t('reload')),
-                  h('button', { type: 'button', className: 'ohpz-btn', disabled: saving, onClick: function () { void save(true); } }, t('overwrite'))))
+                h('div', { className: 'ohgp-conflict-actions' },
+                  h('button', { type: 'button', className: 'ohgp-btn', disabled: saving, onClick: reload }, t('reload')),
+                  h('button', { type: 'button', className: 'ohgp-btn', disabled: saving, onClick: function () { void save(true); } }, t('overwrite'))))
             : null,
-          h('div', { className: 'ohpz-foot' },
+          h('div', { className: 'ohgp-foot' },
             h('span', {
-              className: 'ohpz-status',
+              className: 'ohgp-status',
               'data-dirty': statusKind === 'dirty' || undefined,
               'data-saved': statusKind === 'saved' || undefined,
               'data-error': statusKind === 'error' || undefined,
               'aria-live': 'polite',
-            }, statusText, dirty && !conflict ? h('span', { className: 'ohpz-shortcut' }, ' · ', t('shortcutHint')) : null),
-            h('div', { className: 'ohpz-actions' },
+            }, statusText, dirty && !conflict ? h('span', { className: 'ohgp-shortcut' }, ' · ', t('shortcutHint')) : null),
+            h('div', { className: 'ohgp-actions' },
               dirty
-                ? h('button', { type: 'button', className: 'ohpz-btn', disabled: saving, onClick: revert }, t('revert'))
+                ? h('button', { type: 'button', className: 'ohgp-btn', disabled: saving, onClick: revert }, t('revert'))
                 : null,
               h('button', {
                 type: 'button',
-                className: 'ohpz-btn ohpz-btn-primary',
+                className: 'ohgp-btn ohgp-btn-primary',
                 // 冲突时主按钮停用：覆盖或放弃只能在冲突提示里二选一。
                 disabled: saving || !dirty || !!conflict,
                 onClick: function () { void save(false); },
               }, saving ? t('saving') : t('save')))));
       }
 
-      return h('div', { className: 'ohpz-section' },
-        h('h2', { className: 'ohpz-title' }, t('title')),
-        h('p', { className: 'ohpz-intro' }, t('intro')),
+      return h('div', { className: 'ohgp-section' },
+        h('h2', { className: 'ohgp-title' }, t('title')),
+        h('p', { className: 'ohgp-intro' }, t('intro')),
         body,
-        status === 'ready' ? h('p', { className: 'ohpz-hint' }, t('effectHint')) : null,
+        status === 'ready' ? h('p', { className: 'ohgp-hint' }, t('effectHint')) : null,
       );
     }
 
     // ── 注册 + 探测 ─────────────────────────────────────────────
 
-    /** 注册「个性化」设置页。返回卸载函数（同步）。 */
-    function registerPersonalizationUI(ctx) {
+    /** 注册「全局提示词」设置页。返回卸载函数（同步）。 */
+    function registerGlobalPromptUI(ctx) {
       const disposes = [];
       const keep = function (fn, label) {
         try {
@@ -3431,15 +3431,15 @@ window.__ModuleLoader__.load({
           if (typeof off === 'function') disposes.push(off);
           else if (off && typeof off.dispose === 'function') disposes.push(function () { off.dispose(); });
         } catch (error) {
-          console.warn('[dsh-overhaul] personalization effect 注册失败:', label, error);
+          console.warn('[dsh-overhaul] global-prompt effect 注册失败:', label, error);
         }
       };
 
       const t = ctx.locale.bind(NS);
 
-      keep(function () { return ctx.locale.register(NS, { zh: pzZh, en: pzEn }); },
-        'dsh-overhaul: personalization dictionaries');
-      disposes.push(pzInjectStyle());
+      keep(function () { return ctx.locale.register(NS, { zh: gpZh, en: gpEn }); },
+        'dsh-overhaul: global-prompt dictionaries');
+      disposes.push(gpInjectStyle());
 
       // 有未保存修改时拦截刷新/关闭页面（切换设置页不会卸载页面，草稿会保留）。
       const onBeforeUnload = function (e) {
@@ -3461,9 +3461,9 @@ window.__ModuleLoader__.load({
             label: function () { return t('navTitle'); },
             locale: NS,
             inject: function () { return { t: t }; },
-          }, PersonalizationSection);
+          }, GlobalPromptSection);
         });
-      }, 'dsh-overhaul: personalization settings section');
+      }, 'dsh-overhaul: global-prompt settings section');
 
       keep(function () {
         return ctx.slots.inject('settings.section.icon', function () {
@@ -3471,23 +3471,23 @@ window.__ModuleLoader__.load({
             name: 'settings.section.icon',
             id: SECTION_ID,
             locale: NS,
-          }, PzNavIcon);
+          }, GpNavIcon);
         });
-      }, 'dsh-overhaul: personalization settings icon');
+      }, 'dsh-overhaul: global-prompt settings icon');
 
       return function () {
         while (disposes.length) {
           const off = disposes.pop();
-          try { off(); } catch (error) { console.warn('[dsh-overhaul] personalization 卸载失败:', error); }
+          try { off(); } catch (error) { console.warn('[dsh-overhaul] global-prompt 卸载失败:', error); }
         }
       };
     }
 
     return {
-      probe: PZ_API,
-      register: registerPersonalizationUI,
+      probe: GP_API,
+      register: registerGlobalPromptUI,
     };
-    }), // ← personalization
+    }), // ← globalPrompt
 
     // ══════════════════════════════════════════════════════════════
     // Section 3.5: Cost Estimate（金额预估）
@@ -5124,7 +5124,7 @@ window.__ModuleLoader__.load({
             name: 'settings.section',
             id: SECTION_ID,
             // 官方页：账号 -10、通用 0、模型 10、插件 15、agent-presets 20；
-            // 个性化占 12，本页紧随其后。
+            // 全局提示词占 12，本页紧随其后。
             order: 13,
             label: function () { return t('navTitle'); },
             locale: NS,

@@ -1,5 +1,5 @@
 /**
- * Personalization —— Host 功能点：全局 AGENTS.md 编辑（设置 → 个性化）。
+ * GlobalPrompt —— Host 功能点：全局 AGENTS.md 编辑（设置 → 全局提示词）。
  *
  * DSH 的用户级全局指令文件是 `$DSH_HOME/AGENTS.md`（未设置 `$DSH_HOME` 时为
  * `~/.dsh/AGENTS.md`），由 `@deepseek-ai/dsh-agent-instructions` 在每个会话的
@@ -10,9 +10,9 @@
  * Host 侧暴露一条登录态路由（默认 auth=required），供 Client 的设置页使用，
  * 同时也作为组件存活探测点：
  *
- *   GET  /api/personalization/agents-md   → { ok, path, display, exists, content, revision, bytes, budgetBytes }
- *   HEAD /api/personalization/agents-md   → 200 空体（探测只看状态码）
- *   PUT  /api/personalization/agents-md   ← { content, expectedRevision? } → 最新快照
+ *   GET  /api/global-prompt/agents-md   → { ok, path, display, exists, content, revision, bytes, budgetBytes }
+ *   HEAD /api/global-prompt/agents-md   → 200 空体（探测只看状态码）
+ *   PUT  /api/global-prompt/agents-md   ← { content, expectedRevision? } → 最新快照
  *
  * 写入是原子的（同目录临时文件 + rename），并以 `expectedRevision` 做并发保护：
  * 文件自加载后被外部改动时返回 409，由界面提示用户重新加载，绝不静默覆盖。
@@ -25,7 +25,7 @@ import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 
-const API_PATH = '/api/personalization/agents-md';
+const API_PATH = '/api/global-prompt/agents-md';
 const FILE_NAME = 'AGENTS.md';
 
 /** 请求体上限：内容上限 1 MiB + JSON 转义与包装余量。 */
@@ -210,7 +210,7 @@ async function handle(request, response, config) {
 // ── 插件入口 ─────────────────────────────────────────────────────
 
 /**
- * 插件入口（子路径插件 dsh-overhaul/personalization）。
+ * 插件入口（子路径插件 dsh-overhaul/global-prompt）。
  * config 由本行 Config 校验解析：{ budgetBytes }
  */
 export function apply(ctx, config) {
@@ -224,7 +224,7 @@ export function apply(ctx, config) {
           path: API_PATH,
           handler(request, response) {
             return handle(request, response, config).catch((error) => {
-              console.error('[dsh-overhaul] personalization 路由处理失败:', error);
+              console.error('[dsh-overhaul] global-prompt 路由处理失败:', error);
               if (response.headersSent) {
                 response.end();
                 return;
@@ -233,7 +233,7 @@ export function apply(ctx, config) {
             });
           },
         }),
-      'dsh-overhaul/personalization: agents-md route',
+      'dsh-overhaul/global-prompt: agents-md route',
     );
   });
 }

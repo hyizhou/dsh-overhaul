@@ -26,8 +26,8 @@
     - id: dsh-overhaul-login-hider
       name: 'dsh-overhaul/login-hider'
       config: {}
-    - id: dsh-overhaul-personalization
-      name: 'dsh-overhaul/personalization'
+    - id: dsh-overhaul-global-prompt
+      name: 'dsh-overhaul/global-prompt'
       config: {}
     - id: dsh-overhaul-cost-estimate
       name: 'dsh-overhaul/cost-estimate'

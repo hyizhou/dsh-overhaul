@@ -31,7 +31,7 @@
  * frontmatter 里的 name 只用于展示（`skillName`）。两者可能不一致；若按 frontmatter
  * name 拼路径会删错目录。单文件技能的 SKILL.md 在路由里是一个虚拟路径，映射到那个 .md。
  *
- * 写入安全（与 personalization 组件同一套约定）：只写 DSH 目录（agent 目录只读）、
+ * 写入安全（与 global-prompt 组件同一套约定）：只写 DSH 目录（agent 目录只读）、
  * 同目录临时文件 + rename 原子覆盖、`expectedRevision`（mtime-size）并发检查冲突回 409、
  * 相对路径校验 + realpath 包含性检查防止 `..` 与符号链接逃逸、SKILL.md 禁删禁改名。
  */
