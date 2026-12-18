@@ -5141,12 +5141,14 @@ window.__ModuleLoader__.load({
         });
       }, 'dsh-overhaul: cost-estimate settings icon');
 
-      // sessions 服务：dock 锚点用它把 pill 绑到会话、拿事件源。拿不到（极旧宿主）→ 会话金额静默关闭，单条消息弹窗不受影响。
-      try { sessionsService = ctx.get('sessions') || null; } catch { sessionsService = null; }
-      if (sessionsService) {
-        keep(function () {
-          return ctx.slots.inject('conversation.input.dock', function () {
-            return ctx.slots.register({
+      // sessions 服务：dock 锚点用它把 pill 绑到会话、拿事件源。这版 cordis 没有可选注入语法，
+      // 所以用 ctx.inject(['sessions'], cb) 挂一个子插件：服务就绪时注册 dock slot，消失时自动卸载；
+      // 服务始终不出现（极旧宿主）→ 会话金额静默关闭，单条消息弹窗不受影响。
+      keep(function () {
+        return ctx.inject(['sessions'], function (sctx) {
+          sessionsService = sctx.get('sessions');
+          const off = sctx.slots.inject('conversation.input.dock', function () {
+            return sctx.slots.register({
               name: 'conversation.input.dock',
               id: 'dsh-overhaul-cost-estimate',
               order: 1000, // 排在 dock 列表末尾；本身不渲染可见内容
@@ -5154,8 +5156,9 @@ window.__ModuleLoader__.load({
               inject: function (sessionId) { return { sessionId: sessionId, t: t }; },
             }, CeDockAnchor);
           });
-        }, 'dsh-overhaul: cost-estimate dock anchor');
-      }
+          return typeof off === 'function' ? off : function () { if (off && typeof off.dispose === 'function') off.dispose(); };
+        });
+      }, 'dsh-overhaul: cost-estimate dock anchor');
 
       // 弹窗金额注入：先拉单价，再监视弹窗出现 / 数值变化。
       disposes.push(startObserver(t));
@@ -5193,7 +5196,9 @@ window.__ModuleLoader__.load({
     // ── Plugin registration ───────────────────────────────────────
 
     return {
-      inject: ['slots', 'locale', 'sessions?'],
+      // 不声明 sessions：这版 cordis 没有可选注入语法（'sessions?' 会被当成字面服务名而永远等待），
+      // 在 registerCostEstimateUI 里用 ctx.get('sessions') 惰性取，拿不到时会话金额静默关闭。
+      inject: ['slots', 'locale'],
       apply: function (ctx) {
         /** 功能名 → 当前生效的卸载函数（null 表示未挂载）。 */
         const active = new Map(Object.keys(FEATURES).map((name) => [name, null]));
