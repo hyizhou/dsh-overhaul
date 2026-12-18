@@ -4359,6 +4359,7 @@ window.__ModuleLoader__.load({
      /* 与宿主设置页同宽（AgentPresetSection 等为 720px），避免撑出设置窗口。 */
      .ohce-section{display:flex;flex-direction:column;gap:20px;width:100%;min-width:0;max-width:720px;padding:8px 0;color:var(--dsw-alias-label-primary)}
      .ohce-title{margin:0;font-size:18px;line-height:28px;font-weight:500}
+     .ohce-intro-note{color:var(--dsw-alias-text-secondary,var(--dsw-color-text-2,#8a8f98));font-size:12px;line-height:1.6;margin:-6px 0 12px}
      .ohce-intro{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-tertiary)}
      .ohce-group{display:flex;flex-direction:column;gap:8px;min-width:0}
      .ohce-group-title{display:flex;align-items:baseline;gap:10px;font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-secondary)}
@@ -5086,6 +5087,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ohce-section', onKeyDown: onKeyDown },
         h('h2', { className: 'ohce-title' }, t('title')),
         h('p', { className: 'ohce-intro' }, t('intro')),
+        h('p', { className: 'ohce-intro ohce-intro-note' }, t('builtinNote')),
         body,
         status === 'ready' && server
           ? h('p', { className: 'ohce-hint ohce-file' },

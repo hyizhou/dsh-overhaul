@@ -6,6 +6,9 @@
  * 同一 provider 下所有模型共用一套时段表（如高峰 07:00–23:00 / 谷时 23:00–07:00），
  * 每个模型可在每个时段填差异化单价，时段内未填的字段回落到基础价（base）。
  *
+ * 内置预设（presets.js）：只为 DSH 自带的服务商预设（deepseek-official / zai-coding-cn / zai）填官方价，
+ * 用户自建服务商不碰；按 provider 补——用户数据里完全没有该 provider 的条目才补，有一个即视为已接管。
+ *
  * 数据按 DSH 规范存在 storageDomain（`/data/dsh/storages/dsh_overhaul_pricing.json`）：
  *
  *   domain  name = 'dsh_overhaul_pricing', version = 1, layout = single
@@ -36,6 +39,7 @@
 import { readFile, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { applyBuiltinPresets } from './presets.js';
 
 const API_PATH = '/api/cost-estimate/pricing';
 const DOMAIN_NAME = 'dsh_overhaul_pricing';
@@ -380,7 +384,8 @@ async function migrateLegacy(domain, logger) {
 
 /** 每个 apply 实例一份：打开的 domain、内存快照、修订号（domain 本身没有 revision 概念）。 */
 function createStore() {
-  return { domain: null, data: emptyData(), seq: 0, digest: '' };
+  // presetsApplied：内置预设每个实例只尝试补一次（见 handle 的 GET 分支）。
+  return { domain: null, data: emptyData(), seq: 0, digest: '', presetsApplied: false };
 }
 
 function computeRevision(store) {
@@ -447,6 +452,23 @@ async function handle(request, response, llm, store) {
   }
   if (method === 'GET') {
     const models = await listCatalog(llm);
+    // 内置预设：只补宿主当前实际注册、且用户完全没有接管的服务商（见 presets.js）。
+    // 每个实例只尝试一次，避免用户删掉条目后每次 GET 都被补回（刷新页面才会再补，这是预期行为）。
+    if (!store.presetsApplied) {
+      store.presetsApplied = true;
+      const liveProviderIds = new Set(models.map((m) => m.provider));
+      const filled = applyBuiltinPresets(store.data, liveProviderIds);
+      if (filled) {
+        try {
+          await writeData(store.domain, filled);
+          store.data = readData(store.domain);
+          store.seq += 1;
+          refreshDigest(store);
+        } catch (error) {
+          console.warn('[dsh-overhaul] cost-estimate: 内置预设写入失败:', error);
+        }
+      }
+    }
     sendJson(response, 200, { ok: true, revision: computeRevision(store), data: store.data, models });
     return;
   }
@@ -567,6 +589,7 @@ export function apply(ctx, config) {
       const domain = store.domain;
       store.domain = null;
       store.data = emptyData();
+      store.presetsApplied = false;
       // 同步等待 close 完成，避免紧接着的新实例 open 撞上 already-open。
       return domain ? domain.close().catch(() => {}) : undefined;
     }, 'dsh-overhaul/cost-estimate: close domain');
@@ -574,4 +597,4 @@ export function apply(ctx, config) {
 }
 
 /** 测试辅助。 */
-export const __testing = { DOMAIN_SPEC, readData, writeData, emptyData, createStore, computeRevision };
+export const __testing = { DOMAIN_SPEC, readData, writeData, emptyData, createStore, computeRevision, handle };
