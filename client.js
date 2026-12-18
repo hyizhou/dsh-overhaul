@@ -3538,7 +3538,7 @@ window.__ModuleLoader__.load({
       invalidRange: '时段「{name}」的时间范围不是有效的 HH:MM。',
       emptyRange: '时段「{name}」有个区间的开始与结束相同。',
       noRanges: '时段「{name}」至少要有一个时间区间。',
-      pillTitle: '本会话预估金额 {value}：会话窗口默认模型的单价 × 当前时段，不是账单',
+      pillTitle: '本会话预估金额 {value}：每条消息按各自模型的单价（按发出时刻的时段价）计算后相加，没填单价的模型按 0 计；不是账单',
       emptyCatalog: '当前没有可用的模型目录（DSH 未注册任何 provider）。已保存的单价仍会显示在下方。',
       noPrices: '还没有填写任何单价。',
       customTitle: '其它已保存单价',
@@ -3596,7 +3596,7 @@ window.__ModuleLoader__.load({
       invalidRange: 'Period "{name}" has a range that is not a valid HH:MM.',
       emptyRange: 'Period "{name}" has a range whose start equals its end.',
       noRanges: 'Period "{name}" needs at least one time range.',
-      pillTitle: 'Estimated cost of this session: {value} (default model price × current period; an estimate, not a bill)',
+      pillTitle: 'Estimated cost of this session: {value} — each message priced by its own model at the period in force when it was sent, unpriced models count as 0; an estimate, not a bill',
       emptyCatalog: 'No model catalog is available (DSH has no registered provider). Saved prices are still listed below.',
       noPrices: 'No prices saved yet.',
       customTitle: 'Other saved prices',
@@ -3833,19 +3833,6 @@ window.__ModuleLoader__.load({
     }
 
     /** 会话窗口不显示模型：用用户选的默认模型估算（按给定时刻的时段价）。 */
-    function defaultPrice(hhmm) {
-      const data = pricingBox.data;
-      if (!data || !data.prices) return null;
-      // 没选默认模型时：只有唯一一个模型有价就用它（省得非去点 ★）；
-      // 多个模型有价又没选 → 不猜，不显示会话金额。
-      let key = data.defaultKey;
-      if (!key) {
-        const keys = Object.keys(data.prices);
-        if (keys.length !== 1) return null;
-        key = keys[0];
-      }
-      return resolveEntry(data.prices, data.periods, key, hhmm);
-    }
 
     /** 单价 → 金额；单价条目至少有一项大于 0 才算「填了」。 */
     function computeCosts(buckets, entry) {
@@ -3860,9 +3847,9 @@ window.__ModuleLoader__.load({
       return { cache: cache, input: input, output: output, total: cache + input + output };
     }
 
-    /** 弹窗用哪条单价：有模型信息就按 route 精确找；会话窗口走默认模型。 */
+    /** 单条消息弹窗用哪条单价：按 route 精确找（弹窗列了多条 route 时取第一条有价的）。 */
     function pickRule(parsed, hhmm) {
-      return parsed.routes.length > 0 ? priceForRoutes(parsed.routes, hhmm) : defaultPrice(hhmm);
+      return parsed.routes.length > 0 ? priceForRoutes(parsed.routes, hhmm) : null;
     }
 
     function formatMoney(value) {
@@ -3876,43 +3863,178 @@ window.__ModuleLoader__.load({
       return text;
     }
 
+    // ── 会话金额：从会话事件按轮计算，内存缓存 ───────────────────────
+    //
+    // 数据源就是宿主渲染「本轮用量」弹窗用的那一条：SessionBinding.eventSource
+    // （ObservableSnapshot<SessionEventWindow>）里的 SessionEvent。每轮（turn/start…turn/end）
+    // 的 assistant/attempt / assistant/message 事件带 stream，stream 最后一个 usage chunk 是该次
+    // 请求的精确四桶；模型在 assistant/message 的 message.source.{provider, model}。
+    // 规则照宿主 dsh-token-meter 的 deriveTurnTokenUsage：一个 step 内多次采样只取最后一次；
+    // 不同的是我们不做「可证明精确」的严格状态机——拿不到就当 0，不影响其它轮。
+    //
+    // 缓存：sessionCosts = Map<sessionId, { revision, turns: Map<turn, TurnCost> }>，纯内存，不落盘。
+    // DSH 不重启就一直有效；eventSource 的 revision 变了才重算（requestIdleCallback 调度，不占主线程）。
+    // 没价的模型按 0 计——汇总 = 各轮之和，换过模型也对。
+
+    /** 一轮的成本记录。 */
+    // { turn, time, routes:[key], buckets:{input,cacheRead,cacheWrite,output}, cost:{cache,input,output,total} | null, priced:boolean }
+
+    const sessionCosts = new Map();
+    let scheduledSessions = new Set();
+    let idleHandle = null;
+
+    /** stream 最后一个 usage chunk。 */
+    function lastUsageOf(stream) {
+      if (!Array.isArray(stream)) return undefined;
+      for (let i = stream.length - 1; i >= 0; i--) {
+        const rec = stream[i];
+        if (rec && rec.type === 'chunk' && rec.chunk && rec.chunk.type === 'usage' && rec.chunk.usage) return rec.chunk.usage;
+      }
+      return undefined;
+    }
+
+    /**
+     * 把一个会话的全部事件按轮聚成 TurnCost[]。
+     * 每轮：按 step 聚合，step 结束时用该 step 最后一次 usage 采样 + 该 step 里最后出现的 message.source。
+     */
+    function costsFromEvents(events, pricing) {
+      const turns = new Map(); // turn → { time, attempts:[{key?, usage}] }
+      let cur = null; // { turn, step, usage, key, time }
+      const commit = function () {
+        if (!cur || !cur.usage) { cur = null; return; }
+        let t = turns.get(cur.turn);
+        if (!t) { t = { time: cur.time, attempts: [] }; turns.set(cur.turn, t); }
+        t.attempts.push({ key: cur.key || null, usage: cur.usage });
+        if (!t.time && cur.time) t.time = cur.time;
+        cur = null;
+      };
+      for (const entry of events) {
+        if (!entry || entry.type !== 'event') continue;
+        const ev = entry.event;
+        if (!ev || typeof ev.type !== 'string') continue;
+        const d = ev.data || {};
+        if (ev.type === 'turn/end') { commit(); continue; }
+        if (ev.type === 'step/start') { commit(); cur = { turn: d.turn, step: d.step, usage: undefined, key: null, time: ev.time }; continue; }
+        if (ev.type === 'assistant/attempt' || ev.type === 'assistant/message') {
+          if (!cur || cur.turn !== d.turn || cur.step !== d.step) { commit(); cur = { turn: d.turn, step: d.step, usage: undefined, key: null, time: ev.time }; }
+          const u = ev.type === 'assistant/message' ? (d.usage || lastUsageOf(d.stream)) : lastUsageOf(d.stream);
+          if (u) cur.usage = u;
+          if (ev.type === 'assistant/message' && d.message && d.message.source) {
+            const src = d.message.source;
+            if (src && src.provider && src.model) cur.key = src.provider + '/' + src.model;
+          }
+          if (ev.type === 'assistant/message') commit();
+          continue;
+        }
+        if (ev.type === 'llm/retry' || ev.type === 'step/end') { commit(); continue; }
+      }
+      commit();
+      const out = new Map();
+      for (const [turn, t] of turns) {
+        const buckets = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+        const keys = new Set();
+        let cost = null;
+        for (const a of t.attempts) {
+          const u = a.usage || {};
+          buckets.input += num(u.inputTokens);
+          buckets.cacheRead += num(u.cacheReadTokens);
+          buckets.cacheWrite += num(u.cacheWriteTokens);
+          buckets.output += num(u.outputTokens);
+          if (a.key) keys.add(a.key);
+          // 每个 attempt 按它自己的模型计价（attempt 时刻判时段）
+          const rule = a.key ? priceForRoutes([a.key], clockOf(t.time)) : null;
+          const c = rule ? computeCosts({ input: num(u.inputTokens), cacheRead: num(u.cacheReadTokens), cacheWrite: num(u.cacheWriteTokens), output: num(u.outputTokens) }, rule) : null;
+          if (c) cost = cost ? addCost(cost, c) : c;
+        }
+        const routes = Array.from(keys);
+        out.set(turn, { turn: turn, time: t.time, routes: routes, buckets: buckets, cost: cost, priced: cost !== null });
+      }
+      return out;
+    }
+    function num(v) { return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0; }
+    function addCost(a, b) { return { cache: a.cache + b.cache, input: a.input + b.input, output: a.output + b.output, total: a.total + b.total }; }
+    /** 事件毫秒时间戳 → "HH:MM"（本地）。 */
+    function clockOf(ms) {
+      if (typeof ms !== 'number' || !Number.isFinite(ms)) return nowClock();
+      const d = new Date(ms);
+      return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    }
+
+    /** 汇总所有轮的成本（分项 + 总量）；没有可计价的轮 → null。 */
+    function totalOfTurns(turns) {
+      let total = null;
+      for (const tc of turns.values()) if (tc.cost) total = total === null ? tc.cost : addCost(total, tc.cost);
+      return total;
+    }
+
+    /**
+     * 取（或惰性算）某会话的成本表。events 变化时由调用方传 force。
+     * pricingBox.data 变化（保存单价 / 时段边界）时所有缓存失效。
+     */
+    function sessionCostsOf(sessionId, binding, force) {
+      const data = pricingBox.data;
+      if (!data) return null;
+      const source = binding && binding.eventSource;
+      if (!source || typeof source.getSnapshot !== 'function') return null;
+      const snap = source.getSnapshot();
+      const revision = snap ? snap.revision : null;
+      const cached = sessionCosts.get(sessionId);
+      if (!force && cached && cached.revision === revision && cached.pricingStamp === pricingStamp) return cached;
+      const turns = costsFromEvents(snap ? snap.entries : [], data);
+      const record = { revision: revision, pricingStamp: pricingStamp, turns: turns };
+      sessionCosts.set(sessionId, record);
+      return record;
+    }
+
+    /** 单价变化计数：每次 pricingBox.data 被赋值就 +1，用来让缓存失效。 */
+    let pricingStamp = 0;
+
+    /** 后台重算某会话（requestIdleCallback，合并同一会话的多次请求）。 */
+    function scheduleSession(sessionId, binding, onDone) {
+      scheduledSessions.add(sessionId);
+      if (idleHandle !== null) return;
+      const run = function () {
+        idleHandle = null;
+        const ids = Array.from(scheduledSessions); scheduledSessions.clear();
+        for (const id of ids) {
+          try { sessionCostsOf(id, binding, true); } catch (error) { console.warn('[dsh-overhaul] cost-estimate: 会话成本计算失败', error); }
+        }
+        if (typeof onDone === 'function') onDone();
+      };
+      const w = typeof window !== 'undefined' ? window : null;
+      if (w && typeof w.requestIdleCallback === 'function') idleHandle = w.requestIdleCallback(run, { timeout: 1000 });
+      else idleHandle = setTimeout(run, 0);
+    }
+
+    function cancelScheduledSessions() {
+      scheduledSessions.clear();
+      const w = typeof window !== 'undefined' ? window : null;
+      if (idleHandle !== null) {
+        if (w && typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(idleHandle); else clearTimeout(idleHandle);
+        idleHandle = null;
+      }
+    }
+
     // ── 会话总用量 pill（输入框下方，常驻）─────────────────────────
     //
     // 宿主 StatsPills 的「用量」pill：[data-composer-stat="usage"] > Tooltip > button.pill > [icon, span.label]，
-    // label 文本形如「用量 2.1M tok · 缓存命中 97%」（formatTokens 压缩格式，{value}K / {value}M 各语言一致）。
-    // 我们在 label 末尾追加一个同款「· ≈ 0.12」副读数，不改动宿主自己的节点。
-    //
-    // 只用精确值：用户打开过会话弹窗后，dl 挂载时缓存了精确的四个桶数，pill 直接按它算；
-    // 没打开过就不显示（pill 自己的读数是压缩格式 2.1M，不够算，也不做粗估）。
-    // 时段按当前时刻判定（pill 是实时总量，没有「消息时刻」），每分钟刷新一次跨过时段边界自动切换。
+    // label 形如「用量 41.2M tok · 缓存命中 97%」（first / second 是裸文本节点，中间一个 span.sep）。
+    // 我们在 label 末尾追加一个同款「· 0.12」副读数，不改动宿主自己的节点。
+    // 显示条件：当前会话的成本表里有可计价的轮（至少一轮的模型有价）。金额 = 各轮之和。
 
     const PILL_SELECTOR = '[data-composer-stat="usage"]';
     const PILL_ATTR = 'data-oh-cost-pill';
     /** pill → { sep, span }：注入到 pill 里的两个节点。 */
     const pillMarks = new Map();
-    /**
-     * pill → 该会话级 dl 挂载时缓存的精确桶数（dl 卸载后 pill 仍用它）。
-     * **按 pill 绑定**：切换会话后新 pill 不会串用上一个会话的缓存。
-     */
-    const pillExact = new Map();
+    /** pill → 它锚定的会话 id（通过 pill 所在的会话视图解析；解析不到时不注入）。 */
+    const pillSession = new Map();
     let pillTimer = null;
-
-    /** pill label 里宿主自己的读数文本（排除我们注入的「· 金额」两段）。 */
-    function hostReadingOf(label) {
-      let text = '';
-      for (const node of label.childNodes) {
-        if (node.nodeType === 1 && node.hasAttribute(PILL_ATTR)) continue;
-        if (node.nodeType === 1 && node.hasAttribute(PILL_ATTR + '-sep')) continue;
-        text += node.textContent;
-      }
-      return text;
-    }
 
     function pillLabel(pill) {
       const button = pill.querySelector('button');
       if (!button) return null;
-      // button 的直接子元素是 [icon span, label span]；label 内部还嵌着「读数 · 副读数」三个 span，
-      // 所以只能取直系子元素，不能用 querySelectorAll('span') 取最后一个（那会落到最内层的副读数上）。
+      // button 的直接子元素是 [icon, label span]；label 内部还嵌着「读数 · 副读数」，
+      // 所以只能取直系子元素，不能用 querySelectorAll('span') 取最后一个（那会落到最内层）。
       const spans = button.children;
       let label = null;
       for (const el of spans) if (el.tagName === 'SPAN') label = el;
@@ -3922,27 +4044,14 @@ window.__ModuleLoader__.load({
     function syncPill(pill, t) {
       const data = pricingBox.data;
       const label = pillLabel(pill);
-      if (!data || !label) { removePillMark(pill); return; }
-      // 只在拿到精确桶数（用户打开过会话弹窗）后才显示；pill 自己的压缩读数不够算，不粗估。
-      const cached = pillExact.get(pill);
-      if (cached) {
-        // 宿主的读数（用量 / 缓存命中）变了说明会话又跑了新一轮：缓存的桶数已过期，作废并摘掉读数，
-        // 等用户下次打开弹窗再按新的精确值显示。
-        const text = hostReadingOf(label);
-        if (text !== cached.reading) {
-          pillExact.delete(pill);
-          removePillMark(pill);
-          return;
-        }
-      }
-      if (!cached) { removePillMark(pill); return; }
-      const buckets = cached.buckets;
-      // 会话 pill 不显示模型：走默认模型（或唯一有价的模型），按当前时刻判时段
-      const entry = defaultPrice(nowClock());
-      if (!entry) { removePillMark(pill); return; }
-      const costs = computeCosts(buckets, entry);
-      if (!costs) { removePillMark(pill); return; }
-      const text = formatMoney(costs.total);
+      let sessionId = pillSession.get(pill);
+      // 还没绑定（dock 锚点尚未挂载 / 会话切换后节点复用）：若已有当前会话就就近绑定
+      if (!sessionId && currentSession) { sessionId = currentSession.id; bindPillSession(pill, sessionId); }
+      if (!data || !label || !sessionId) { removePillMark(pill); return; }
+      const record = sessionCosts.get(sessionId);
+      const total = record ? totalOfTurns(record.turns) : null;
+      if (!total || !(total.total > 0)) { removePillMark(pill); return; }
+      const text = formatMoney(total.total);
       let mark = pillMarks.get(pill);
       if (!mark) {
         const sep = document.createElement('span');
@@ -3968,11 +4077,15 @@ window.__ModuleLoader__.load({
       if (mark.sep.parentNode) mark.sep.parentNode.removeChild(mark.sep);
       if (mark.span.parentNode) mark.span.parentNode.removeChild(mark.span);
       pillMarks.delete(pill);
-      pillExact.delete(pill);
     }
 
     function syncAllPills(t) {
       for (const pill of document.querySelectorAll(PILL_SELECTOR)) syncPill(pill, t);
+    }
+
+    /** 会话视图把 pill 和 sessionId 绑起来：由 turnTail slot 组件在挂载时登记（见 bindPillSession）。 */
+    function bindPillSession(pill, sessionId) {
+      pillSession.set(pill, sessionId);
     }
 
     function startPillTimer(t) {
@@ -3983,8 +4096,67 @@ window.__ModuleLoader__.load({
     function disposePills() {
       for (const pill of Array.from(pillMarks.keys())) removePillMark(pill);
       pillMarks.clear();
-      pillExact.clear();
+      pillSession.clear();
       if (pillTimer) { clearInterval(pillTimer); pillTimer = null; }
+      cancelScheduledSessions();
+    }
+
+    /** 当前（最近挂载的）会话 id 与 binding：dock 锚点挂载时登记，会话切换时随之更新。 */
+    let currentSession = null; // { id, binding }
+
+    /** 请求后台重算当前会话（dl 先于成本表出现时调用）。 */
+    function requestSessionCompute(t) {
+      if (!currentSession) return;
+      const id = currentSession.id;
+      scheduleSession(id, currentSession.binding, function () { resyncAll(t); });
+    }
+
+    /**
+     * 挂在 conversation.input.dock（pill 所在的 dock，scope=session）里的不可见锚点。
+     * 作用只有一个：拿到 sessionId，把同 dock 的 pill 和会话绑起来、订阅事件源、安排后台计算。
+     * 不渲染任何可见内容（display:none 的 span，不占布局）。
+     */
+    function CeDockAnchor(props) {
+      const sessionId = props.sessionId;
+      const t = props.t;
+      const ref = useRef(null);
+      useEffect(function () {
+        const host = ref.current;
+        if (!sessionId || !host) return undefined;
+        const binding = sessionsBinding(sessionId);
+        if (!binding) return undefined;
+        currentSession = { id: sessionId, binding: binding };
+        // 往上找第一个包含「用量」pill 的祖先（宿主 dock 根），把里面的 pill 绑到这个会话
+        let scope = host.parentElement;
+        while (scope && !scope.querySelector(PILL_SELECTOR) && scope !== document.body) scope = scope.parentElement;
+        for (const pill of (scope || document).querySelectorAll(PILL_SELECTOR)) bindPillSession(pill, sessionId);
+        // 绑定后立刻刷一次（pill 可能早就渲染了）；成本表算完再刷一次
+        syncAllPills(t);
+        const run = function () {
+          scheduleSession(sessionId, binding, function () { resyncAll(t); });
+        };
+        run();
+        // 事件源变化（新消息 / 重试 / 分页）→ 重算。subscribe 在 publish 时同步回调，这里只排一次空闲任务。
+        let unsubscribe = null;
+        try {
+          if (binding.eventSource && typeof binding.eventSource.subscribe === 'function') unsubscribe = binding.eventSource.subscribe(run);
+        } catch { /* 无订阅能力：只在挂载时算一次 */ }
+        // 跨时段边界（峰谷切换）每分钟刷一次 pill；顺带兜底 subscribe 不可用的情况
+        const poll = setInterval(function () {
+          if (!unsubscribe) run(); else syncAllPills(t);
+        }, 60 * 1000);
+        return function () {
+          if (typeof unsubscribe === 'function') unsubscribe();
+          clearInterval(poll);
+          if (currentSession && currentSession.id === sessionId) currentSession = null;
+        };
+      }, [sessionId, t]);
+      return h('span', { ref: ref, 'data-oh-ce-anchor': '', style: { display: 'none' } });
+    }
+    /** sessions 服务：通过 ctx.get('sessions') 惰性取（注入失败时为 null，功能静默关闭）。 */
+    let sessionsService = null;
+    function sessionsBinding(sessionId) {
+      try { return sessionsService ? sessionsService.binding(sessionId) : undefined; } catch { return undefined; }
     }
 
     // ── 弹窗注入 ────────────────────────────────────────────────
@@ -4044,20 +4216,21 @@ window.__ModuleLoader__.load({
         return;
       }
       const parsed = parseUsageList(dl);
-      // 会话级 dl 的桶数是精确的：缓存下来给常驻 pill 用（pill 自己的文本只有压缩值）。
+      let costs = null;
       if (parsed && dl.hasAttribute('data-session-stats-usage')) {
+        // 会话级弹窗：金额 = 各轮之和（每轮按自己的模型计价），来自会话成本表；不用「默认模型 × 总量」。
         const pill = pillForDl(dl);
-        if (pill && pill.matches(PILL_SELECTOR)) {
-          const label = pillLabel(pill);
-          // 连同当时 pill 上的宿主读数一起记，用来判断缓存是否过期
-          pillExact.set(pill, { buckets: parsed.buckets, reading: label ? hostReadingOf(label) : '' });
-        }
-        // dl 挂载 / 刷新时 pill 读数也刷一次（dl 在 React 的 label 更新之前就能读到精确值）
-        syncAllPills(t);
+        const sessionId = pill ? pillSession.get(pill) : undefined;
+        const record = sessionId ? sessionCosts.get(sessionId) : null;
+        const total = record ? totalOfTurns(record.turns) : null;
+        if (total !== null && total.total > 0) costs = total;
+        // 成本表还没算出来 → 让 dock 锚点安排一次后台计算，算完 resyncAll 会再刷这个 dl
+        if (!record) requestSessionCompute(t);
+      } else if (parsed) {
+        // 单条消息：按消息发生时刻判定峰谷（账单按请求发出时间算）
+        const rule = pickRule(parsed, messageClockOf(dl) || nowClock());
+        costs = rule ? computeCosts(parsed.buckets, rule) : null;
       }
-      // 按消息发生时刻判定峰谷（账单按请求发出时间算）；拿不到时（会话级窗口）用当前时刻。
-      const rule = parsed ? pickRule(parsed, messageClockOf(dl) || nowClock()) : null;
-      const costs = rule ? computeCosts(parsed.buckets, rule) : null;
       if (!costs) {
         removeInjected(dl);
         return;
@@ -4172,6 +4345,7 @@ window.__ModuleLoader__.load({
         if (!res.ok || !json || json.ok !== true) return false;
         pricingBox.data = normalizeData(json.data);
         pricingBox.revision = json.revision || null;
+        pricingStamp += 1; // 单价 / 时段表变了：会话成本缓存全部失效
         resyncAll(t);
         return true;
       } catch {
@@ -4191,7 +4365,7 @@ window.__ModuleLoader__.load({
      .ohce-group-title small{font-weight:400;font-size:12px;color:var(--dsw-alias-label-tertiary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
      .ohce-table{display:flex;flex-direction:column;gap:6px}
      /* 两行式：上行 模型名 + ★，下行 4 个单价框平均分；minmax(0,1fr) 保证窄窗口下也不撑破容器。 */
-     .ohce-row{display:grid;grid-template-columns:minmax(0,1fr) 22px;grid-template-rows:auto auto;gap:6px 10px;align-items:center;padding:8px 10px;border-radius:var(--dsw-radius-md,8px);min-width:0}
+     .ohce-row{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;gap:6px;align-items:center;padding:8px 10px;border-radius:var(--dsw-radius-md,8px);min-width:0}
      .ohce-row[data-dirty]{background:var(--dsw-alias-interactive-bg-hover)}
      .ohce-model{display:flex;flex-direction:column;gap:1px;min-width:0}
      .ohce-model-name{font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -4203,7 +4377,6 @@ window.__ModuleLoader__.load({
      .ohce-input::-webkit-outer-spin-button,.ohce-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
      .ohce-input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
      .ohce-input::placeholder{color:var(--dsw-alias-label-tertiary);opacity:.7}
-     .ohce-radio{grid-column:2;grid-row:1;justify-self:center;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
      /* 时段页签：基础 | 高峰 | 谷时 */
      .ohce-tabs{grid-column:1 / -1;display:flex;gap:4px;flex-wrap:wrap;margin-top:-2px}
      .ohce-tab{padding:2px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap}
@@ -4535,15 +4708,6 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ohce-model', title: props.row.key },
           h('span', { className: 'ohce-model-name' }, props.row.name),
           props.row.name !== props.row.model ? h('span', { className: 'ohce-model-key' }, props.row.model) : null),
-        h('input', {
-          className: 'ohce-radio',
-          type: 'radio',
-          name: 'ohce-default-model',
-          title: props.t('defaultHint'),
-          checked: props.defaultChecked,
-          disabled: props.defaultDisabled,
-          onChange: props.onDefault,
-        }),
         tabs.length > 1
           ? h('div', { className: 'ohce-tabs', role: 'tablist' },
               tabs.map(function (x) {
@@ -4622,10 +4786,6 @@ window.__ModuleLoader__.load({
         entry[slot] = { ...(entry[slot] || {}), [field]: value };
         prices[key] = entry;
         applyDraft({ periods: draft.periods, prices: prices, defaultKey: draft.defaultKey });
-      };
-      const setDefault = function (key) {
-        if (!draft) return;
-        applyDraft({ periods: draft.periods, prices: draft.prices, defaultKey: key });
       };
 
       // ── 时段编辑 ──
@@ -4872,9 +5032,6 @@ window.__ModuleLoader__.load({
           };
           return h(ModelRow, {
             key: row.key, row: row, tabs: tabs, dirty: isDirtyRow, t: t,
-            defaultChecked: draft.defaultKey === row.key,
-            defaultDisabled: !state.filled || state.invalid,
-            onDefault: function () { setDefault(row.key); },
             cells: cells,
           });
         };
@@ -4984,6 +5141,22 @@ window.__ModuleLoader__.load({
         });
       }, 'dsh-overhaul: cost-estimate settings icon');
 
+      // sessions 服务：dock 锚点用它把 pill 绑到会话、拿事件源。拿不到（极旧宿主）→ 会话金额静默关闭，单条消息弹窗不受影响。
+      try { sessionsService = ctx.get('sessions') || null; } catch { sessionsService = null; }
+      if (sessionsService) {
+        keep(function () {
+          return ctx.slots.inject('conversation.input.dock', function () {
+            return ctx.slots.register({
+              name: 'conversation.input.dock',
+              id: 'dsh-overhaul-cost-estimate',
+              order: 1000, // 排在 dock 列表末尾；本身不渲染可见内容
+              locale: NS,
+              inject: function (sessionId) { return { sessionId: sessionId, t: t }; },
+            }, CeDockAnchor);
+          });
+        }, 'dsh-overhaul: cost-estimate dock anchor');
+      }
+
       // 弹窗金额注入：先拉单价，再监视弹窗出现 / 数值变化。
       disposes.push(startObserver(t));
       disposes.push(startPillTimer(t));
@@ -5020,7 +5193,7 @@ window.__ModuleLoader__.load({
     // ── Plugin registration ───────────────────────────────────────
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'sessions?'],
       apply: function (ctx) {
         /** 功能名 → 当前生效的卸载函数（null 表示未挂载）。 */
         const active = new Map(Object.keys(FEATURES).map((name) => [name, null]));
