@@ -101,13 +101,12 @@ window.__ModuleLoader__.load({
      * 通用折线图。series: [{ key, color, maxKey? }]；yMax 固定或自动。
      * 悬停显示竖线 + 读数；读数框放在图外（由父组件统一渲染）。
      */
-    function FhChart({ points, series, step, yMax: yMaxProp, yFmt, height, onHover, hoverT, t }) {
-      const W = 400;
-      const PAD = { l: 34, r: 8, t: 8, b: 18 };
-      const iw = W - PAD.l - PAD.r;
-      const ih = height - PAD.t - PAD.b;
-      // X domain: the queried range, widened when it holds a single sample so
-      // ticks do not collapse onto one another.
+    /** 图表 viewBox 宽度与四周留白（viewBox 单位）；读数框定位与 FhChart 共用。 */
+    const FH_W = 400;
+    const FH_PAD = { l: 34, r: 8, t: 8, b: 18 };
+
+    /** X 轴时间域：查询范围，只有一个样本时向两侧各撑半个窗口，刻度才不会叠在一起。 */
+    function chartDomain(points, step) {
       let from = points[0]?.t ?? 0;
       let to = points[points.length - 1]?.t ?? 1;
       if (to - from < step * 1000) {
@@ -115,6 +114,33 @@ window.__ModuleLoader__.load({
         from -= half;
         to += half;
       }
+      return { from, to };
+    }
+
+    /**
+     * 读数框的定位：始终放在悬浮竖线的另一侧（鼠标在左半边 → 框在右侧，
+     * 反之在左侧），紧贴竖线旁 10px，绝不盖住选中列。
+     * boxW 为 .fhm-pct 的 CSS 宽度；按 FhChart 同样的 meet 缩放算出竖线的像素位置。
+     */
+    function tooltipStyle(hoverT, points, step, boxW) {
+      if (hoverT === null || hoverT === undefined || !points.length || !boxW) return null;
+      const { from, to } = chartDomain(points, step);
+      const scale = Math.min(boxW / FH_W, 1);
+      const offX = (boxW - FH_W * scale) / 2;
+      const plotW = (FH_W - FH_PAD.l - FH_PAD.r) * scale;
+      const ratio = to > from ? Math.max(0, Math.min(1, (hoverT - from) / (to - from))) : 0.5;
+      const lineX = offX + FH_PAD.l * scale + ratio * plotW;
+      return ratio < 0.5
+        ? { left: `${Math.round(lineX + 10)}px`, right: 'auto' }
+        : { left: 'auto', right: `${Math.round(boxW - lineX + 10)}px` };
+    }
+
+    function FhChart({ points, series, step, yMax: yMaxProp, yFmt, height, onHover, hoverT, t }) {
+      const W = FH_W;
+      const PAD = FH_PAD;
+      const iw = W - PAD.l - PAD.r;
+      const ih = height - PAD.t - PAD.b;
+      const { from, to } = chartDomain(points, step);
       const x = (ms) => PAD.l + (to > from ? ((ms - from) / (to - from)) * iw : iw / 2);
       const yMax = yMaxProp ?? niceMax(Math.max(1, ...points.flatMap((p) => series.map((s) => p[s.maxKey ?? s.key] ?? p[s.key] ?? 0))));
       const y = (v) => PAD.t + ih - (Math.max(0, Math.min(yMax, v)) / yMax) * ih;
@@ -139,8 +165,20 @@ window.__ModuleLoader__.load({
 
       const onMove = (e) => {
         if (!points.length || !onHover) return;
-        const rect = e.currentTarget.getBoundingClientRect();
-        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        // Map the pointer into viewBox coordinates by reproducing the SVG's
+        // uniform "meet" scaling: the plot is letterboxed when the box is wider
+        // than the viewBox ratio and shrunk when narrower, and the plot area
+        // starts after the left axis padding. A plain clientX/width ratio
+        // ignores both, so the highlighted column lands away from the pointer
+        // (worst on phones). Done with plain geometry so it does not depend on
+        // getScreenCTM's handling of ancestor CSS transforms.
+        const svg = e.currentTarget;
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const scale = Math.min(rect.width / W, rect.height / height);
+        const offsetX = (rect.width - W * scale) / 2;
+        const vx = (e.clientX - rect.left - offsetX) / scale;
+        const ratio = Math.max(0, Math.min(1, (vx - PAD.l) / iw));
         const target = from + ratio * (to - from);
         let best = points[0];
         for (const p of points) if (Math.abs(p.t - target) < Math.abs(best.t - target)) best = p;
@@ -148,8 +186,8 @@ window.__ModuleLoader__.load({
       };
       const hover = hoverT !== null && hoverT !== undefined ? points.find((p) => p.t === hoverT) : null;
 
-      return h('svg', { viewBox: `0 0 ${W} ${height}`, width: '100%', height, style: { display: 'block' },
-        onPointerMove: onMove, onPointerLeave: () => onHover?.(null) },
+      return h('svg', { viewBox: `0 0 ${W} ${height}`, width: '100%', height, style: { display: 'block', touchAction: 'pan-y' },
+        onPointerMove: onMove, onPointerDown: onMove, onPointerLeave: () => onHover?.(null) },
         // 网格与 y 轴标签
         ...gridY.map((g) => h('line', { key: `g${g}`, x1: PAD.l, x2: W - PAD.r, y1: PAD.t + ih * g, y2: PAD.t + ih * g,
           stroke: 'var(--dsw-alias-border-l2)', 'stroke-width': 0.5, 'stroke-dasharray': '2 3' })),
@@ -194,10 +232,10 @@ window.__ModuleLoader__.load({
 
     // ── 悬停读数 ─────────────────────────────────────────────────────
 
-    function FhTooltip({ point, t, withDate }) {
+    function FhTooltip({ point, t, withDate, style }) {
       if (!point) return null;
       const row = (label, v) => h('div', { key: label, className: 'fhm-tip-row' }, h('span', null, label), h('b', null, v));
-      return h('div', { className: `fhm-tip${point.__left ? '' : ' fhm-tip-right'}` },
+      return h('div', { className: 'fhm-tip', style },
         h('div', { className: 'fhm-tip-time' }, fmtTime(point.t, withDate)),
         row(t('cpu'), fmtPct(point.cpu)), row(t('memory'), fmtPct(point.mem)),
         point.gpu !== null ? row(t('gpu'), fmtPct(point.gpu)) : null,
@@ -259,9 +297,9 @@ window.__ModuleLoader__.load({
       const has = (key) => points.some((p) => p[key] !== null && p[key] !== undefined);
       const withDate = (data?.to ?? 0) - (data?.from ?? 0) > 26 * 3600_000;
       const hover = hoverT !== null ? points.find((p) => p.t === hoverT) : null;
-      const hoverPoint = hover
-        ? { ...hover, __left: points.length > 1 && (hover.t - points[0].t) / (points[points.length - 1].t - points[0].t) < 0.55 }
-        : null;
+      // 读数框定位要用 .fhm-pct 的实际宽度（首次渲染 ref 未挂，hover 时早已挂上）。
+      const pctRef = useRef(null);
+      const tipStyle = tooltipStyle(hoverT, points, data?.step ?? 60, pctRef.current?.clientWidth ?? 0);
 
       return h('div', { className: 'fhm fhm-mounted' },
         h('style', { dangerouslySetInnerHTML: { __html: HISTORY_CSS } }),
@@ -286,10 +324,10 @@ window.__ModuleLoader__.load({
         status === 'ready' && data
           ? (points.length
               ? h('div', { className: 'fhm-charts', onPointerLeave: () => setHoverT(null) },
-                  h('div', { className: 'fhm-pct' },
+                  h('div', { className: 'fhm-pct', ref: pctRef },
                     h(FhBlock, { title: t('usageTitle'), points, series: PCT_SERIES.filter((s) => s.key !== 'gpu' || has('gpu')),
                       step: data.step, yMax: 100, yFmt: fmtPct, height: 150, hoverT, setHoverT, t }),
-                    hoverPoint ? h(FhTooltip, { point: hoverPoint, t, withDate }) : null),
+                    hover ? h(FhTooltip, { point: hover, t, withDate, style: tipStyle }) : null),
                   has('rx') || has('tx')
                     ? h(FhBlock, { title: t('network'), points,
                         series: [
@@ -338,8 +376,7 @@ window.__ModuleLoader__.load({
 .fhm-stat{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
 .fhm-axis{font-size:9px;fill:var(--dsw-alias-label-tertiary);font-family:inherit}
 .fhm-pct{position:relative}
-.fhm-tip{position:absolute;top:46px;left:40px;z-index:2;pointer-events:none;min-width:132px;padding:6px 8px;border-radius:8px;background:var(--dsw-alias-bg-base);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-panel);font-size:11px}
-.fhm-tip-right{left:auto;right:12px}
+.fhm-tip{position:absolute;top:46px;z-index:2;pointer-events:none;min-width:132px;padding:6px 8px;border-radius:8px;background:var(--dsw-alias-bg-base);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-panel);font-size:11px}
 .fhm-tip-time{color:var(--dsw-alias-label-tertiary);margin-bottom:2px;font-variant-numeric:tabular-nums}
 .fhm-tip-row{display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
 .fhm-tip-row b{font-weight:500}

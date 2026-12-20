@@ -1807,7 +1807,10 @@ window.__ModuleLoader__.load({
     const FM_TAB_KEY = 'dsh-float-monitor:tab';
     /** 「历史记录」页的包内 chunk：client.float-history.js（DSH client-modules 约定：
      *  与 client.js 同目录，由 Host 的 chunk 路由下发），首次切到该页时经
-     *  require.async 按需加载；引用须写成字面量，供 scripts/validate.js 核对。 */
+     *  require.async 按需加载；引用须写成字面量，供 scripts/validate.js 核对。
+     *  注意：chunk 的 URL 只带本文件（入口）的 revision 且为长缓存，只改 chunk 时
+     *  浏览器不会重新拉取——改完 chunk 要顺手改一下本文件（如版本注释）让 revision 变化。
+     *  chunk 修订：2026-12-20 读数框避开选中列 */
     let fmHistoryModule = null;
     let fmHistoryLoading = null;
 
