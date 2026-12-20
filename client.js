@@ -4537,19 +4537,20 @@ window.__ModuleLoader__.load({
         observerFlushQueued = false;
         const nodes = observerNodes;
         observerNodes.length = 0;
-        const roots = [];
+        // 祖先已在本次 flush 中处理过的节点整棵跳过（根容器的 querySelectorAll
+        // 已覆盖其子树）。判断方式是沿父链向上查 handled 集合，而不是节点两两
+        // contains：宿主恢复大会话时一帧可能插入上千个互不为祖先的兄弟节点，
+        // 两两比较会退化成 O(n²) 把主线程卡住数秒；父链深度有限，n×深度近似线性。
+        const handled = new Set();
         for (const node of nodes) {
-          let dominated = false;
-          for (const root of roots) {
-            if (root.contains(node)) { dominated = true; break; }
+          let covered = false;
+          for (let p = node.parentElement; p; p = p.parentElement) {
+            if (handled.has(p)) { covered = true; break; }
           }
-          if (dominated) continue;
-          for (let i = roots.length - 1; i >= 0; i--) {
-            if (node.contains(roots[i])) roots.splice(i, 1);
-          }
-          roots.push(node);
+          if (covered) continue;
+          handled.add(node);
+          queueFromNode(node, t);
         }
-        for (const node of roots) queueFromNode(node, t);
       };
       const observer = new MutationObserver(function (records) {
         for (const record of records) {
