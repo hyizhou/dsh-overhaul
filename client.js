@@ -1800,10 +1800,37 @@ window.__ModuleLoader__.load({
     const FM_POLL_MS = 2500;
     const FM_NARROW = '(max-width: 767px)';
     const FM_POS_KEY = 'dsh-float-monitor:pos';
+    const FM_TAB_KEY = 'dsh-float-monitor:tab';
+    /** 「历史记录」页的包内 chunk：client.float-history.js（DSH client-modules 约定：
+     *  与 client.js 同目录，由 Host 的 chunk 路由下发），首次切到该页时经
+     *  require.async 按需加载；引用须写成字面量，供 scripts/validate.js 核对。 */
+    let fmHistoryModule = null;
+    let fmHistoryLoading = null;
+
+    /** 加载历史页 chunk；重复调用共用同一次加载。失败抛错，由调用方展示提示。 */
+    function fmLoadHistory() {
+      if (fmHistoryModule) return Promise.resolve(fmHistoryModule);
+      if (!fmHistoryLoading) {
+        fmHistoryLoading = Promise.resolve()
+          .then(() => require.async('./client.float-history.js'))
+          .then((mod) => {
+            fmHistoryModule = mod;
+            return mod;
+          })
+          .catch((error) => {
+            fmHistoryLoading = null; // 允许重试
+            throw error;
+          });
+      }
+      return fmHistoryLoading;
+    }
+
     // Single floating window with two shapes (collapsed capsule ↔ expanded card).
     // Expanding morphs the capsule container in-place; dragging either shape
     // moves the same window and updates the single persisted position.
     const FM_PANEL_W = 300;
+    /** 历史记录页要放图表，窗口比实时页宽一些。 */
+    const FM_PANEL_W_HISTORY = 440;
     const FM_PANEL_MARGIN = 8;
     /** Morph transition durations (ms); JS fallback timers add a small buffer
      *  so the state machine settles even if transitionend does not fire. */
@@ -1848,6 +1875,27 @@ window.__ModuleLoader__.load({
       loadAria: '1/5/15 分钟负载',
       core: '核心',
       tempMax: '最高',
+      tabLive: '实时',
+      tabHistory: '历史记录',
+      historyLoadError: '历史记录页加载失败',
+      historyRange: '历史时间范围',
+      range1h: '1 小时',
+      range6h: '6 小时',
+      range24h: '24 小时',
+      range7d: '7 天',
+      avg: '均',
+      peak: '峰',
+      usageTitle: '占用率',
+      loadingHistory: '正在读取历史记录…',
+      historyError: '历史记录暂不可用',
+      noHistory: '这个时间段还没有记录',
+      noHistoryHint: '记录从功能开启后开始累积，每分钟归档一次',
+      recordingOff: 'Host 未开启历史记录（或缺少 storageDomain 服务）',
+      retentionNote: '每分钟归档一次，保留 {days} 天',
+      clearHistory: '清空历史记录',
+      clearConfirm: '确定清空全部历史记录？此操作不可恢复。',
+      clearYes: '清空',
+      clearNo: '取消',
     };
     const fmEn = {
       title: 'Resource Monitor',
@@ -1870,6 +1918,27 @@ window.__ModuleLoader__.load({
       loadAria: '1/5/15-minute load average',
       core: 'Core',
       tempMax: 'Max',
+      tabLive: 'Live',
+      tabHistory: 'History',
+      historyLoadError: 'Failed to load the history page',
+      historyRange: 'History time range',
+      range1h: '1 h',
+      range6h: '6 h',
+      range24h: '24 h',
+      range7d: '7 d',
+      avg: 'avg',
+      peak: 'peak',
+      usageTitle: 'Usage',
+      loadingHistory: 'Loading history…',
+      historyError: 'History unavailable',
+      noHistory: 'No records in this range yet',
+      noHistoryHint: 'Recording starts once the feature is on; one archive per minute',
+      recordingOff: 'History recording is off on the host (or storageDomain is missing)',
+      retentionNote: 'One archive per minute, kept for {days} days',
+      clearHistory: 'Clear history',
+      clearConfirm: 'Clear all history records? This cannot be undone.',
+      clearYes: 'Clear',
+      clearNo: 'Cancel',
     };
 
     /** Format seconds as e.g. "3d 4h" / "2h 15m" / "45m". */
@@ -2006,9 +2075,11 @@ window.__ModuleLoader__.load({
       };
     }
 
-    function fmPanelWidth() {
+    /** Expanded window width for the active tab (history is wider for charts). */
+    function fmPanelWidth(tab) {
       const b = fmBounds();
-      return Math.max(200, Math.min(FM_PANEL_W, b.right - b.left - FM_PANEL_MARGIN * 2));
+      const want = tab === 'history' ? FM_PANEL_W_HISTORY : FM_PANEL_W;
+      return Math.max(200, Math.min(want, b.right - b.left - FM_PANEL_MARGIN * 2));
     }
 
     /** Clamp a (x, y) origin so a box of w×h stays fully inside bounds. */
@@ -2247,8 +2318,38 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /** Expanded resource detail contents, shared by desktop morph card and mobile sheet. */
-    function FmPanelBody({ sample, history, t, mobile, stale, onCollapse, drag }) {
+    /**
+     * 历史记录页：chunk 按需加载。加载中 / 失败时在页内提示；成功后渲染
+     * chunk 导出的 FmHistoryPanel。
+     */
+    function FmHistorySlot({ t, stale }) {
+      const [mod, setMod] = useState(fmHistoryModule);
+      const [failed, setFailed] = useState(false);
+      const [attempt, setAttempt] = useState(0);
+      useEffect(() => {
+        let alive = true;
+        setFailed(false);
+        fmLoadHistory()
+          .then((m) => { if (alive) setMod(m); })
+          .catch((error) => {
+            console.warn('[dsh-overhaul] float-monitor 历史页 chunk 加载失败:', error);
+            if (alive) setFailed(true);
+          });
+        return () => { alive = false; };
+      }, [attempt]);
+      if (mod?.FmHistoryPanel) return h(mod.FmHistoryPanel, { t, stale });
+      if (failed) {
+        return h('div', { className: 'fmon-empty' },
+          t('historyLoadError'),
+          h('div', null,
+            h('button', { type: 'button', className: 'fmon-collapse', 'aria-label': '↻', onClick: () => setAttempt((n) => n + 1) }, '↻')));
+      }
+      return h('div', { className: 'fmon-empty' }, t('loadingHistory'));
+    }
+
+    /** Expanded resource detail contents, shared by desktop morph card and mobile sheet:
+     *  head with 「实时 / 历史记录」tabs, then the active tab's body. */
+    function FmPanelBody({ sample, history, t, mobile, stale, onCollapse, drag, tab, onTab }) {
       const s = sample;
       const row = (label, value, pct) => h('div', { className: 'fmon-row' },
         h('div', { className: 'fmon-row-head' },
@@ -2267,6 +2368,17 @@ window.__ModuleLoader__.load({
         h('div', { className: 'fmon-panel-head', ...(mobile ? {} : drag) },
           h('span', { className: 'fmon-panel-title' }, t('title')),
           stale ? h('span', { className: 'fmon-stale' }, t('stale')) : null,
+          // 「实时 / 历史记录」页签。按钮所在区域不触发拖动（见 beginDrag）。
+          h('div', { className: 'fmon-tabs', role: 'tablist' },
+            [['live', t('tabLive')], ['history', t('tabHistory')]].map(([id, label]) =>
+              h('button', {
+                key: id,
+                type: 'button',
+                role: 'tab',
+                'aria-selected': tab === id,
+                className: `fmon-tab${tab === id ? ' fmon-tab-on' : ''}`,
+                onClick: () => onTab(id),
+              }, label))),
           // Desktop keeps an explicit × ; the mobile sheet closes by tapping
           // the backdrop instead, so no button is rendered there.
           mobile ? null : h('button', {
@@ -2276,6 +2388,9 @@ window.__ModuleLoader__.load({
             onClick: onCollapse,
           }, '×'),
         ),
+        tab === 'history'
+          ? h(FmHistorySlot, { t, stale })
+          : h('div', { className: 'fmon-live' },
         h('div', { className: 'fmon-spark' }, h(FmSparkline, { history })),
         s
           ? h('div', { className: 'fmon-rows' },
@@ -2331,6 +2446,7 @@ window.__ModuleLoader__.load({
             ),
           )
           : h('div', { className: 'fmon-empty' }, t('noData')),
+        ),
       );
     }
 
@@ -2368,9 +2484,20 @@ window.__ModuleLoader__.load({
       const [narrow, setNarrow] = useState(
         () => typeof window !== 'undefined' && window.matchMedia?.(FM_NARROW)?.matches,
       );
+      // Active panel tab: 'live' (实时) | 'history' (历史记录). Remembered across reloads.
+      const [tab, setTab] = useState(() => {
+        try {
+          const v = localStorage.getItem(FM_TAB_KEY);
+          return v === 'history' ? 'history' : 'live';
+        } catch {
+          return 'live';
+        }
+      });
       const drag = useRef(null);
       const shellRef = useRef(null);
       const panelInnerRef = useRef(null);
+      const tabRef = useRef(tab);
+      tabRef.current = tab;
       const posRef = useRef(pos);
       posRef.current = pos;
       const panelRectRef = useRef(panelRect);
@@ -2386,6 +2513,33 @@ window.__ModuleLoader__.load({
       const collapseTargetRef = useRef(null);
       const narrowRef = useRef(narrow);
       narrowRef.current = narrow;
+
+      const onTab = useCallback((next) => {
+        // Start fetching the history chunk on click so it is in flight during the morph.
+        if (next === 'history') void fmLoadHistory().catch(() => {});
+        setTab(next);
+        try {
+          localStorage.setItem(FM_TAB_KEY, next);
+        } catch {}
+      }, []);
+
+      // Switching tabs while expanded changes the wanted width (history is wider):
+      // re-derive the window rect from the capsule position with the new width.
+      // The ResizeObserver below then settles the height once the content reflows.
+      useLayoutEffect(() => {
+        if (narrow || deskPhase !== 'expanded') return;
+        const el = shellRef.current;
+        const w = fmPanelWidth(tab);
+        const h = el?.offsetHeight || panelRectRef.current?.h || 340;
+        setPanelRect((prev) => {
+          if (!prev || prev.w === w) return prev;
+          const next = panelDraggedRef.current
+            ? { ...fmClampPanel(prev.x, prev.y, w, h), w, h }
+            : fmPanelRectFromCapsule(posRef.current, w, h);
+          panelRectRef.current = next;
+          return next;
+        });
+      }, [tab, narrow, deskPhase]);
 
       // Narrow-viewport tracking + position clamping on resize.
       useEffect(() => {
@@ -2411,7 +2565,7 @@ window.__ModuleLoader__.load({
           });
           if (!narrowRef.current && deskPhaseRef.current === 'expanded') {
             const el = shellRef.current;
-            const w = fmPanelWidth();
+            const w = fmPanelWidth(tabRef.current);
             const h = el?.offsetHeight || panelRectRef.current?.h || 340;
             setPanelRect((prev) => {
               if (!prev) return prev;
@@ -2499,7 +2653,7 @@ window.__ModuleLoader__.load({
       const beginDrag = useCallback((e) => {
         if (e.button !== undefined && e.button !== 0) return;
         // Never start a drag on a control: keep its click intact.
-        if (e.target?.closest?.('button, a, input, textarea, select')) return;
+        if (e.target?.closest?.('button, a, input, textarea, select, .fmon-tabs')) return;
         const rect = e.currentTarget.getBoundingClientRect();
         const isPanelHead = e.currentTarget.classList?.contains('fmon-panel-head');
         const isCapsule = e.currentTarget.classList?.contains('fmon-shell-collapsed');
@@ -2628,7 +2782,7 @@ window.__ModuleLoader__.load({
                 return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
               })()
             : fmCapsuleRect(posRef.current);
-          const targetW = fmPanelWidth();
+          const targetW = fmPanelWidth(tabRef.current);
           const { bw } = fmBorderBox(el);
           panelDraggedRef.current = false;
           expandStartDockRef.current = posRef.current?.dock ?? null;
@@ -2675,7 +2829,7 @@ window.__ModuleLoader__.load({
           const shellEl = shellRef.current;
           const innerEl = panelInnerRef.current;
           const b = fmBounds();
-          const targetW = fmPanelWidth();
+          const targetW = fmPanelWidth(tabRef.current);
           const { bh } = fmBorderBox(shellEl);
           const maxH = Math.max(120, b.bottom - b.top - FM_PANEL_MARGIN * 2);
           const rawH = innerEl ? Math.ceil(innerEl.offsetHeight + bh) : 340;
@@ -2790,6 +2944,8 @@ window.__ModuleLoader__.load({
                 stale,
                 onCollapse,
                 drag: {},
+                tab,
+                onTab,
               }),
             ),
           ),
@@ -2915,6 +3071,8 @@ window.__ModuleLoader__.load({
                   mobile: false,
                   stale,
                   onCollapse,
+                  tab,
+                  onTab,
                   drag: phase === 'expanded' ? handlers : {},
                 }),
               )
@@ -2973,6 +3131,12 @@ window.__ModuleLoader__.load({
 .fmon-collapse{width:24px;height:24px;border:none;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:15px;line-height:1;cursor:pointer;flex:none}
 .fmon-collapse:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
 .fmon-collapse:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+/* 「实时 / 历史记录」页签（分段控件） */
+.fmon-tabs{display:flex;gap:2px;padding:2px;border-radius:8px;background:color-mix(in srgb, var(--dsw-alias-bg-layer-2) 70%, transparent);flex:none}
+.fmon-tab{border:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:500;padding:1px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;line-height:16px}
+.fmon-tab:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.fmon-tab-on{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-panel)}
+.fmon-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .fmon-spark{margin:2px 0 8px}
 .fmon-rows{display:flex;flex-direction:column;gap:7px}
 .fmon-row{display:flex;flex-direction:column;gap:4px;min-width:0}

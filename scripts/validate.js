@@ -229,6 +229,24 @@ if (pkg && existsSync(clientPath)) {
   } else {
     ok(`client.js module id matches package name`);
   }
+  // Package-local chunks (DSH client-modules convention): every
+  // require.async('./client.<name>.js') in client.js must name a file beside
+  // the entry that registers { id: <package>, chunk: 'client.<name>.js' }.
+  const chunkRefs = [...client.matchAll(/require\.async\(\s*['"]\.\/(client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js)['"]/g)].map((m) => m[1]);
+  for (const name of new Set(chunkRefs)) {
+    const chunkPath = join(dir, name);
+    if (!existsSync(chunkPath)) { fail(`chunk ${name} referenced by client.js but missing`); continue; }
+    checkSyntax(chunkPath, 'script');
+    const chunk = readFileSync(chunkPath, 'utf-8');
+    const id = chunk.match(/\bid:\s*['"`]([^'"`]+)['"`]/);
+    const ch = chunk.match(/\bchunk:\s*['"`]([^'"`]+)['"`]/);
+    if (id?.[1] !== pkg.name) fail(`chunk ${name}: id '${id?.[1]}' does not match package name`);
+    else if (ch?.[1] !== name) fail(`chunk ${name}: registers chunk '${ch?.[1]}'`);
+    else ok(`chunk ${name}: registered for ${pkg.name}`);
+    if (!(pkg.files ?? []).includes(name) && !(pkg.files ?? []).some((f) => f === 'client.*.js')) {
+      warn(`files: chunk ${name} not listed (add it explicitly)`);
+    }
+  }
 }
 
 // ── 8. feature host exports / client UI anchors ────────────────────

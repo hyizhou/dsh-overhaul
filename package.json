@@ -1,9 +1,9 @@
 {
   "name": "dsh-overhaul",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
-  "description": "小鲸鱼大修 — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控、隐藏登录入口、全局提示词（全局 AGENTS.md 编辑）、金额预估（用量弹窗按模型单价估算费用），功能点各自独立成组件、可单独开关。",
+  "description": "小鲸鱼大修 — DeepSeek Harness 增强工具箱：技能管理器、浮窗资源监控（含历史记录图表）、隐藏登录入口、全局提示词（全局 AGENTS.md 编辑）、金额预估（用量弹窗按模型单价估算费用），功能点各自独立成组件、可单独开关。",
   "license": "MIT",
   "author": "Hyizhou (https://github.com/hyizhou)",
   "keywords": [
@@ -13,6 +13,7 @@
     "skill-manager",
     "float-monitor",
     "system-monitor",
+    "resource-history",
     "global-prompt",
     "agents-md",
     "cost-estimate"
@@ -49,6 +50,7 @@
   "files": [
     "index.js",
     "client.js",
+    "client.float-history.js",
     "features",
     "cordis.patch.yml",
     "locale/*.json",

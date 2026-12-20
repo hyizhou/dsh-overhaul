@@ -23,6 +23,10 @@
         showGpu: true
         # 容器内宿主机 /proc 的只读挂载点；留空自动探测 /host/proc、/hostproc
         hostProcPath: ''
+        # 把读数按分钟聚合后落盘，供浮窗「历史记录」页画图（存 storageDomain）
+        recordHistory: true
+        # 历史记录保留天数（1–90），超期自动删除
+        historyRetentionDays: 7
     - id: dsh-overhaul-login-hider
       name: 'dsh-overhaul/login-hider'
       config: {}

@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | `dsh-overhaul` | `dsh-overhaul`（包根） | **不是功能点**：client.js 发现锚点（DSH client-modules 只从裸包名行发现前端）+ Login Hider 协调器宿主。**不可删、不可关** | — |
 | `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` | 技能列表 + 技能工作台 UI（查看 = 创建同一页面：文件树、预览 / 编辑、上传 / 重命名 / 删除 / 可执行、ZIP 导入导出）+ HTTP 路由 | 原 `@local/skill-manager` |
-| `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 采样路由 + 胶囊浮窗 UI | 原 `@local/dsh-float-monitor` |
+| `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 采样路由 + 历史归档/查询路由 + 胶囊浮窗 UI（实时 / 历史记录两页；历史页 UI 在包内 chunk `client.float-history.js`） | 原 `@local/dsh-float-monitor` |
 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` | 对称开关代理：开 → 禁用宿主账号插件组；关 / 整包禁用 → 自动恢复 | 新增 |
 | `dsh-overhaul-global-prompt` | `dsh-overhaul/global-prompt` | 设置导航加「全局提示词」页：编辑全局 `$DSH_HOME/AGENTS.md`，手动保存、原子写入、并发冲突检测 | 新增 |
 | `dsh-overhaul-cost-estimate` | `dsh-overhaul/cost-estimate` | 设置导航加「金额预估」页（模型单价，存 `$DSH_HOME/dsh-overhaul/model-pricing.json`）+ 用量弹窗注入预估金额四行（缓存 / 输入 / 输出 / 总量） | 新增 |
@@ -27,9 +27,11 @@ dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 ├── cordis.patch.yml           ← 包根行 + 4 行组件及默认配置
 ├── index.js                   ← 包根：client.js 发现锚点 + Login Hider 协调器
 ├── client.js                  ← Client 入口：功能 UI + 组件存活探测（每个功能一个 defineFeature 闭包）
+├── client.float-history.js    ← 包内 chunk：浮窗历史记录页（DSH client-modules 约定 client.<name>.js，与入口同目录）
 ├── features/
 │   ├── skill-manager/         ← host.js（路由）+ locale/ + icon.svg
-│   ├── float-monitor/         ← host.js（采样循环 + 快照路由）+ locale/ + icon.svg
+│   ├── float-monitor/         ← host.js（Config + 采样循环 + 路由）、sampler.js / net.js / sensors.js（读数）、
+│   │                            history-store.js（分钟桶归档到 storageDomain + 聚合查询）+ locale/ + icon.svg
 │   ├── login-hider/           ← host.js + sync.js（Host 侧开关协调器）+ locale/ + icon.svg
 │   ├── global-prompt/         ← host.js（AGENTS.md 读写路由；UI 在 client.js 设置页）+ locale/ + icon.svg
 │   └── cost-estimate/         ← host.js（单价 JSON 读写路由；UI 在 client.js 设置页 + 用量弹窗注入）+ locale/ + icon.svg
@@ -62,3 +64,14 @@ dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 - Config 一律使用 `~standard` 手写校验（普通 schemastery 描述对象没有该接口，激活即报错）。
 - Client UI 使用主题 token（`--dsw-alias-*`），资源在 `ctx.effect` 中注册、返回清理函数；经 `ctx.slots.inject(ownerKey, cb)` 挂 slot。
 - 不注册面向模型的工具，除非该功能点明确需要。
+- 持久化数据一律走 `storageDomain`（`ctx.get('storageDomain').open(spec)`，spec 形状见 cost-estimate / float-monitor 的 history-store），不在插件目录或 $DSH_HOME 下自建数据文件；时序类数据先按分钟桶聚合再落盘，避免高频写盘。
+
+### Client 代码拆分：包内 chunk
+
+一个包只能有一个 `client.js` 入口，但入口可以按需加载**包内 chunk**（DSH client-modules 的既定机制，内置包的 `lib/client.<name>.js` 就是它）：
+
+- chunk 文件名必须是 `client.<name>.js`，与 `client.js` 同目录（Host 的 chunk 路由只从入口所在目录读这种文件名）；
+- chunk 文件用 `window.__ModuleLoader__.load({ id: <包名>, chunk: 'client.<name>.js', deps: [], factory(require) { … return exports } })` 注册；
+- 入口里用 `require.async('./client.<name>.js')` 触发下载（必须写成**字面量**，`scripts/validate.js` 据此核对 chunk 存在且注册的 id / chunk 名一致），加载完成后即可同步 `require('./client.<name>.js')`；
+- 只改 chunk 文件时行 revision 不变，已打开的页面要刷新才会拿到新 chunk；
+- 新功能点的 UI 若代码量大，优先放进自己的 chunk，入口只留页签/入口与按需加载。

@@ -1,0 +1,207 @@
+/**
+ * Float Monitor —— 网络读数：从宿主机 /proc（或本容器 /proc）读网口字节计数。
+ * 由 sampler.js 调用；只负责「读数」。
+ */
+import { access, readFile, readdir } from 'node:fs/promises';
+import * as os from 'node:os';
+
+export { netBytes };
+
+// ── 网络 ────────────────────────────────────────────────────────────────
+//
+// CPU / 内存 / 磁盘 / 温度读的是 /proc/stat、/proc/meminfo 这类文件，在 Docker
+// 容器里看到的仍是宿主机全局值；网络命名空间却是对每个容器独立的——容器内的
+// /proc/net/dev 只有它自己的 lo 和 veth（eth0），宿主机物理网口上的流量根本
+// 不经过这里。于是出现「下载再猛，浮窗网速也只有几十 KB/s」。
+//
+// 应对：
+//   1. 若容器内挂了宿主机 /proc 的只读副本（hostProcPath，或默认探测
+//      /host/proc、/hostproc），就从那里读宿主机网口计数；
+//   2. 读不到就干脆不输出 net——一个看似合理、实则只是容器自身几十 KB/s
+//      的数字，比没有数字更误导；
+//   3. 汇总时剔除 lo，并在有物理网卡时只累加物理网卡：docker0 / veth / br- /
+//      bond / tun 这类虚拟设备上的流量是物理网口流量的「影子」，一起加会翻倍。
+
+/** Well-known read-only mounts of the host's /proc inside a container. */
+const HOST_PROC_CANDIDATES = ['/host/proc', '/hostproc'];
+
+/** Interface names that merely mirror traffic already counted on a real NIC
+ *  (bridges, veth, bonds, tunnels, container end-points …). Used only when
+ *  sysfs cannot tell, i.e. for interfaces read from a host /proc mount. */
+const VIRTUAL_IFACE =
+  /^(?:lo|br|docker|veth|virbr|vmbr|vmnet|vmenet|lxc|lxdbr|flannel|weave|cbr|cni|podman|nerdctl|kube|cali|bond|tun|tap|vti|gre|gretap|erspan|ip6|sit|isatap|vxlan|geneve|ovs|datapath|wireguard|wg|wtunnel|tailscale|zerotier|zt|dummy|ifb|nlmon|teql|fwbr|fwpr|fwln|macvtap|macvlan|vcan|vnet)/;
+/** VLAN sub-interface (`eth0.100`): same wire traffic as its parent. */
+const VLAN_IFACE = /\.\d+$/;
+
+/** iface name → physical? Entries for vanished names are dropped so a reused
+ *  name gets re-checked. */
+const physicalCache = new Map();
+
+/** Real hardware NIC? sysfs knows when the interface lives in *this* netns:
+ *  `/sys/class/net/<name>/device` exists only for real devices (PCI/USB/…),
+ *  never for veth / bridge / bond / tun. Interfaces from a host /proc mount
+ *  are invisible to this container's sysfs, so fall back to the name. */
+async function isPhysicalIface(name) {
+  const cached = physicalCache.get(name);
+  if (cached !== undefined) return cached;
+  let physical;
+  try {
+    await access(`/sys/class/net/${name}/device`);
+    physical = true;
+  } catch {
+    let local = false;
+    try {
+      await access(`/sys/class/net/${name}`);
+      local = true;
+    } catch {
+      /* not in this netns → came from the host /proc mount */
+    }
+    physical = !local && !VIRTUAL_IFACE.test(name) && !VLAN_IFACE.test(name);
+  }
+  physicalCache.set(name, physical);
+  return physical;
+}
+
+/** Best effort: is this process running inside a container (Docker/Podman/LXC…)? */
+async function inContainer() {
+  if (process.env.container) return true;
+  for (const marker of ['/.dockerenv', '/run/.containerenv']) {
+    try {
+      await access(marker);
+      return true;
+    } catch {
+      /* next marker */
+    }
+  }
+  if (/^[0-9a-f]{12}$/.test(os.hostname())) return true; // Docker's default hostname
+  try {
+    const text =
+      (await readFile('/proc/1/cgroup', 'utf-8')) + '\n' + (await readFile('/proc/self/mountinfo', 'utf-8'));
+    return /docker|containerd|podman|libpod|lxc|kubepods|cri-o|systemd-nspawn/i.test(text);
+  } catch {
+    return false;
+  }
+}
+
+/** Does this netns show any real NIC? A bridge-networked container only has
+ *  lo + a veth, so nothing here carries the host's traffic. */
+async function netnsRestricted() {
+  let names;
+  try {
+    names = await readdir('/sys/class/net');
+  } catch {
+    return false;
+  }
+  for (const name of names) {
+    if (name === 'lo') continue;
+    try {
+      await access(`/sys/class/net/${name}/device`);
+      return false;
+    } catch {
+      /* virtual interface, keep looking */
+    }
+  }
+  return true;
+}
+
+/** Find the host's /proc mount: configured path first, then well-known ones.
+ *  Probe `<root>/1/net/dev` — PID 1 of the host's procfs is the host init in
+ *  the root netns. `<root>/net/dev` would NOT do: /proc/net is a symlink to
+ *  self/net, and `self` is *this* process, i.e. the container's own netns —
+ *  the very thing being worked around. */
+async function resolveHostProc(configured) {
+  const roots = configured ? [configured, ...HOST_PROC_CANDIDATES] : HOST_PROC_CANDIDATES;
+  for (const root of roots) {
+    try {
+      await access(`${root}/1/net/dev`);
+      return root;
+    } catch {
+      /* next candidate */
+    }
+  }
+  return null;
+}
+
+/** /proc/net/dev → Map<iface, { rx, tx }> in bytes. */
+function parseNetDev(text) {
+  const ifaces = new Map();
+  for (const line of text.split('\n').slice(1)) {
+    const idx = line.indexOf(':');
+    if (idx < 0) continue;
+    const name = line.slice(0, idx).trim();
+    const fields = line.slice(idx + 1).trim().split(/\s+/).map(Number);
+    if (!name || fields.length < 10 || fields.some((n) => !Number.isFinite(n))) continue;
+    ifaces.set(name, { rx: fields[0], tx: fields[8] });
+  }
+  return ifaces;
+}
+
+/**
+ * One network reading: headline RX/TX byte counters (sum of the counted
+ * interfaces), those interfaces' own counters, and where the numbers come from.
+ *   source: 'host-proc' | 'proc' | 'netinterfaces' | 'none'
+ *   scope:  'host' | 'container' | 'unsupported' | 'unknown'
+ * `state` caches facts that cannot change while the process lives.
+ */
+async function netBytes(config, state) {
+  const empty = (scope, source) => ({ rx: 0, tx: 0, ifaces: new Map(), countedKey: '', scope, source });
+  if (os.platform() !== 'linux') {
+    // Node's os.networkInterfaces() carries no byte counters; this stays 0.
+    const r = empty('unsupported', 'netinterfaces');
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const iface of list) {
+        if (iface.internal) continue;
+        r.rx += iface.rx_bytes ?? 0;
+        r.tx += iface.tx_bytes ?? 0;
+      }
+    }
+    return r;
+  }
+  if (state.hostProc === undefined) state.hostProc = await resolveHostProc(config.hostProcPath);
+
+  let text = null;
+  let source = 'none';
+  if (state.hostProc) {
+    try {
+      text = await readFile(`${state.hostProc}/1/net/dev`, 'utf-8');
+      source = 'host-proc';
+    } catch {
+      text = null; // mount vanished or unreadable → local view
+    }
+  }
+  if (text === null) {
+    try {
+      text = await readFile('/proc/net/dev', 'utf-8');
+      source = 'proc';
+    } catch {
+      return empty('unknown', 'none');
+    }
+  }
+
+  const all = parseNetDev(text);
+  if (all.size === 0) return empty('unknown', source);
+  for (const name of physicalCache.keys()) if (!all.has(name)) physicalCache.delete(name);
+
+  // Prefer real NICs. A host whose uplinks are all virtual (tunnel-only box,
+  // a container) keeps the previous "everything but loopback" behaviour.
+  const physical = [];
+  for (const name of all.keys()) {
+    if (name !== 'lo' && (await isPhysicalIface(name))) physical.push(name);
+  }
+  const counted = physical.length ? physical : [...all.keys()].filter((n) => n !== 'lo');
+
+  const r = { rx: 0, tx: 0, ifaces: new Map(), countedKey: counted.join('\n'), source, scope: 'host' };
+  for (const name of counted) {
+    const c = all.get(name);
+    r.ifaces.set(name, c);
+    r.rx += c.rx;
+    r.tx += c.tx;
+  }
+  if (source !== 'host-proc') {
+    if (state.scope === undefined) {
+      state.scope = (await inContainer()) && (await netnsRestricted()) ? 'container' : 'host';
+    }
+    r.scope = state.scope;
+  }
+  return r;
+}
