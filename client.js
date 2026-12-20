@@ -25,7 +25,11 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useId } = React;
 
-    const FEATURES_POLL_MS = 5000;
+    // 组件对账（HEAD 探测）的轮询间隔。它只服务「组件开关后 UI 跟随」与
+    // 「Host 重载后恢复 UI」两件事，都容忍十几秒延迟；而手机上页面长开时，
+    // 每 5 秒 × 每功能点一个 HEAD 请求会持续唤醒无线电，是浮窗之外最大的
+    // 耗电项，故放宽到 15 秒，且页面隐藏时完全暂停（见下方对账循环）。
+    const FEATURES_POLL_MS = 15000;
 
     /**
      * 在隔离闭包里定义一个功能。define 抛错（定义期异常，如某个组件
@@ -4135,6 +4139,20 @@ window.__ModuleLoader__.load({
      * 取（或惰性算）某会话的成本表。events 变化时由调用方传 force。
      * pricingBox.data 变化（保存单价 / 时段边界）时所有缓存失效。
      */
+    /**
+     * 快照里还有流式 live chunk（宿主的 transient entry）→ 本轮输出尚未落定。
+     * 每条消息底部的「用量」按钮要等消息完成后才出现，金额跟着同一份数据走：
+     * 流式期间一个 usage 都没有，重算纯属白做。宿主 settle 时会替换掉 transient
+     * 并带来新 revision，那时自然触发一次真正的计算。
+     */
+    function hasTransient(entries) {
+      if (!Array.isArray(entries)) return false;
+      for (const entry of entries) {
+        if (entry && entry.type === 'transient') return true;
+      }
+      return false;
+    }
+
     function sessionCostsOf(sessionId, binding, force) {
       const data = pricingBox.data;
       if (!data) return null;
@@ -4144,6 +4162,9 @@ window.__ModuleLoader__.load({
       const revision = snap ? snap.revision : null;
       const cached = sessionCosts.get(sessionId);
       if (!force && cached && cached.revision === revision && cached.pricingStamp === pricingStamp) return cached;
+      // 流式进行中：保留旧缓存直接返回（不写缓存，revision 也不记录），
+      // 流结束后的 publish 自带新 revision，会再来一次并算出最终值。
+      if (hasTransient(snap ? snap.entries : null)) return cached || null;
       const turns = costsFromEvents(snap ? snap.entries : [], data);
       const record = { revision: revision, pricingStamp: pricingStamp, turns: turns };
       sessionCosts.set(sessionId, record);
@@ -4153,25 +4174,51 @@ window.__ModuleLoader__.load({
     /** 单价变化计数：每次 pricingBox.data 被赋值就 +1，用来让缓存失效。 */
     let pricingStamp = 0;
 
-    /** 后台重算某会话（requestIdleCallback，合并同一会话的多次请求）。 */
+    /**
+     * 后台重算某会话（requestIdleCallback + 最小间隔节流，合并同一会话的多次请求）。
+     * 流式期间的重算由 sessionCostsOf 的 transient 检测直接拦下（那时根本没有
+     * usage 可算）；这里的 3 秒节流是兜底：流式中的 publish 最多每 3 秒做一次
+     * 便宜的 transient 探测，而不是每个 chunk 探测一次，非流式的密集 publish
+     * （异常自动重试 / 翻页加载）也被合并。流结束后最迟 3 秒出最终值。
+     */
+    const COMPUTE_MIN_INTERVAL = 3000;
+    let lastComputeAt = 0;
+    let throttleHandle = null;
+    let scheduledBinding = null;
+    let scheduledDone = null;
+
     function scheduleSession(sessionId, binding, onDone) {
       scheduledSessions.add(sessionId);
-      if (idleHandle !== null) return;
-      const run = function () {
-        idleHandle = null;
-        const ids = Array.from(scheduledSessions); scheduledSessions.clear();
-        for (const id of ids) {
-          try { sessionCostsOf(id, binding, true); } catch (error) { console.warn('[dsh-overhaul] cost-estimate: 会话成本计算失败', error); }
-        }
-        if (typeof onDone === 'function') onDone();
-      };
+      scheduledBinding = binding;
+      scheduledDone = onDone;
+      if (idleHandle !== null || throttleHandle !== null) return;
       const w = typeof window !== 'undefined' ? window : null;
-      if (w && typeof w.requestIdleCallback === 'function') idleHandle = w.requestIdleCallback(run, { timeout: 1000 });
-      else idleHandle = setTimeout(run, 0);
+      const arm = function () {
+        const run = function () {
+          idleHandle = null;
+          lastComputeAt = Date.now();
+          const ids = Array.from(scheduledSessions); scheduledSessions.clear();
+          const binding = scheduledBinding;
+          const onDone = scheduledDone;
+          scheduledBinding = null; scheduledDone = null;
+          for (const id of ids) {
+            try { sessionCostsOf(id, binding, true); } catch (error) { console.warn('[dsh-overhaul] cost-estimate: 会话成本计算失败', error); }
+          }
+          if (typeof onDone === 'function') onDone();
+        };
+        if (w && typeof w.requestIdleCallback === 'function') idleHandle = w.requestIdleCallback(run, { timeout: 1000 });
+        else idleHandle = setTimeout(run, 0);
+      };
+      const wait = COMPUTE_MIN_INTERVAL - (Date.now() - lastComputeAt);
+      if (wait > 0) throttleHandle = setTimeout(function () { throttleHandle = null; arm(); }, wait);
+      else arm();
     }
 
     function cancelScheduledSessions() {
       scheduledSessions.clear();
+      scheduledBinding = null;
+      scheduledDone = null;
+      if (throttleHandle !== null) { clearTimeout(throttleHandle); throttleHandle = null; }
       const w = typeof window !== 'undefined' ? window : null;
       if (idleHandle !== null) {
         if (w && typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(idleHandle); else clearTimeout(idleHandle);
@@ -4253,7 +4300,8 @@ window.__ModuleLoader__.load({
     }
 
     function startPillTimer(t) {
-      pillTimer = setInterval(function () { syncAllPills(t); }, 60 * 1000);
+      // pill 读数每分钟刷一次是为了跨峰谷时段边界；页面隐藏时刷了也看不见，跳过。
+      pillTimer = setInterval(function () { if (document.hidden) return; syncAllPills(t); }, 60 * 1000);
       return function () { clearInterval(pillTimer); pillTimer = null; };
     }
 
@@ -4300,13 +4348,14 @@ window.__ModuleLoader__.load({
           scheduleSession(sessionId, binding, function () { resyncAll(t); });
         };
         run();
-        // 事件源变化（新消息 / 重试 / 分页）→ 重算。subscribe 在 publish 时同步回调，这里只排一次空闲任务。
+        // 事件源变化（新消息 / 异常自动重试 / 分页）→ 重算。subscribe 在 publish 时同步回调，这里只排一次空闲任务。
         let unsubscribe = null;
         try {
           if (binding.eventSource && typeof binding.eventSource.subscribe === 'function') unsubscribe = binding.eventSource.subscribe(run);
         } catch { /* 无订阅能力：只在挂载时算一次 */ }
-        // 跨时段边界（峰谷切换）每分钟刷一次 pill；顺带兜底 subscribe 不可用的情况
+        // 跨时段边界（峰谷切换）每分钟刷一次 pill；顺带兜底 subscribe 不可用的情况。页面隐藏时跳过。
         const poll = setInterval(function () {
+          if (document.hidden) return;
           if (!unsubscribe) run(); else syncAllPills(t);
         }, 60 * 1000);
         return function () {
@@ -4474,18 +4523,48 @@ window.__ModuleLoader__.load({
     }
 
     function startObserver(t) {
+      // Observer 回调只「收集」变更节点，影响范围判定统一放到 rAF 里做：
+      // 流式输出时宿主每帧都往会话视图挂节点，逐节点同步跑 closest /
+      // querySelectorAll 意味着这笔全子树查询按 token 频率执行；合并成
+      // 一帧一次、且只处理顶层节点（祖先已入队则其整棵子树跳过）后，
+      // 这笔开销与流式速度解耦。
+      const observerNodes = [];
+      let observerFlushQueued = false;
+      const flushObserverNodes = function () {
+        observerFlushQueued = false;
+        const nodes = observerNodes;
+        observerNodes.length = 0;
+        const roots = [];
+        for (const node of nodes) {
+          let dominated = false;
+          for (const root of roots) {
+            if (root.contains(node)) { dominated = true; break; }
+          }
+          if (dominated) continue;
+          for (let i = roots.length - 1; i >= 0; i--) {
+            if (node.contains(roots[i])) roots.splice(i, 1);
+          }
+          roots.push(node);
+        }
+        for (const node of roots) queueFromNode(node, t);
+      };
       const observer = new MutationObserver(function (records) {
         for (const record of records) {
           if (record.type === 'childList') {
-            for (const node of record.addedNodes) queueFromNode(node, t);
+            for (const node of record.addedNodes) observerNodes.push(node);
           } else if (record.target) {
-            queueFromNode(record.target, t);
+            observerNodes.push(record.target);
           }
         }
+        if (observerFlushQueued || observerNodes.length === 0) return;
+        observerFlushQueued = true;
+        requestAnimationFrame(flushObserverNodes);
       });
       observer.observe(document.body, { childList: true, subtree: true, characterData: true });
       return function () {
         observer.disconnect();
+        observerNodes.length = 0;
+        observerFlushQueued = false;
         // 摘掉本实例注入的全部行与 pill 读数；待刷新队列一并清空。
         disposePills();
         for (const dl of injected.keys()) removeInjected(dl);
@@ -5330,7 +5409,7 @@ window.__ModuleLoader__.load({
       disposes.push(startObserver(t));
       disposes.push(startPillTimer(t));
       void fetchPricing(t);
-      const poll = setInterval(function () { void fetchPricing(t); }, PRICING_POLL_MS);
+      const poll = setInterval(function () { if (document.hidden) return; void fetchPricing(t); }, PRICING_POLL_MS);
       disposes.push(function () { clearInterval(poll); });
       resyncAll(t);
 
@@ -5404,7 +5483,7 @@ window.__ModuleLoader__.load({
 
         ctx.effect(() => {
           void check();
-          const timer = setInterval(() => void check(), FEATURES_POLL_MS);
+          const timer = setInterval(function () { if (document.hidden) return; void check(); }, FEATURES_POLL_MS);
           const onVisible = function () { if (!document.hidden) void check(); };
           document.addEventListener('visibilitychange', onVisible);
           return function () {

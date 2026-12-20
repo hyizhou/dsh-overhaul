@@ -86,7 +86,7 @@
 - **峰谷分时**：同一提供方的模型共用一组**时段**（挂在提供方分组头下：名称 + 一个或多个 `HH:MM–HH:MM` 区间；结束早于开始表示跨午夜，如 `23:00–07:00`；同时段区间重叠会提示，重叠时按列表顺序取先命中的）。某提供方有时段后，它下面每个模型行的单价区出现「基础 | 高峰 | 谷时…」页签：基础页签填常态价，时段页签只填**差异**——留空的项沿用基础价（输入框以基础价作 placeholder 并带 ↩ 标记）。时段内所有项都留空等于没有差异
 - **按消息时刻判时段**：单条消息弹窗按**该条消息发出的时刻**判定落在哪个时段（账单按请求发出时间算，与用户何时查看无关）：时刻取自宿主 actions 行里的时间标签（`formatMessageClock` 生成的 `HH:mm` 总在文本末尾，日期前缀是什么 locale 模板都无所谓），通过 portal 面板的 `position-anchor` 反查到对应的用量 pill 再找到同一行的时间。会话级窗口没有单条消息，用当前时刻。没有时段的提供方任何时刻都用基础价
 - **会话金额的数据来源**：和宿主渲染「本轮用量」弹窗用的是同一条管道——`ctx.sessions.binding(sessionId).eventSource`（`ObservableSnapshot<SessionEventWindow>`）里的会话事件。每个 `conversation.input.dock`（pill 所在的 dock，scope=session）里挂一个不可见锚点组件（slot `conversation.input.dock`），拿到 sessionId 后：把同 dock 的 pill 绑到该会话、订阅事件源、用 `requestIdleCallback` 在空闲时遍历事件按轮聚合——每个 step 取最后一次 usage 采样（stream 里最后一个 `usage` chunk 或 `assistant/message` 的 `usage`），模型取 `assistant/message` 的 `message.source.{provider, model}`，时刻取事件 `time`（按它判峰谷）。规则照宿主 `dsh-token-meter` 的 `deriveTurnTokenUsage`，但它的严格状态机是「可证明精确」，我们拿不到就当 0，不拖累其它轮
-- **内存缓存**：`Map<sessionId, { revision, pricingStamp, turns }>`，纯内存不落盘，DSH 不重启就一直有效。事件源 `revision` 变了（新消息 / 重试 / 分页）或单价表重新拉取（`pricingStamp`）才重算；多次请求合并成一次空闲任务。会话进行中每分钟刷一次 pill（跨峰谷边界时金额跟着变）
+- **内存缓存**：`Map<sessionId, { revision, pricingStamp, turns }>`，纯内存不落盘，DSH 不重启就一直有效。事件源 `revision` 变了（新消息 / 异常自动重试 / 分页）或单价表重新拉取（`pricingStamp`）才重算；多次请求合并成一次空闲任务。**流式输出期间完全不算**：快照里还有宿主的 transient live chunk（消息没落定）时直接沿用旧缓存返回，与「本轮用量」弹窗一致（消息完成后才有数）；settle 带来的新 revision 会在流结束后一次性算清。自动重试（`llm/retry`，仅在 API 报错等异常时发生）会让失败的 attempt 因无 usage 被丢弃，只有成功那次计费。此外两次全量重算之间强制至少隔 3 秒，把流式中的 transient 探测与密集 publish 合并。会话进行中每分钟刷一次 pill（跨峰谷边界时金额跟着变，页面隐藏时跳过）
 - **计算口径**：缓存 = (缓存读取 × 缓存读取单价 + 缓存写入 × 缓存写入单价)/1M；输入 = 未缓存输入 × 输入单价/1M；输出 = 输出 × 输出单价/1M；总量 = 三者之和（单价均为该时刻生效的那一组）。未填写的单价按 0 计。金额悬停可看 6 位小数精确值。**本地估算，不是账单**；会话金额逐轮按各自模型计价（含子 agent 用的别的模型），没价的模型按 0
 - **保存**：手动保存（Ctrl/⌘+S 或按钮），切页不丢草稿，保存带版本校验——文件被外部改过返回 409，提示「重新加载 / 仍要保存」，绝不静默覆盖。输入了负数等非法单价时按钮保持可点，点击后提示是哪个模型有问题
 - **生效时机**：保存后立即对新打开的弹窗生效（Client 内存里同步更新）；已打开的弹窗关掉再打开即可刷新。单价数据 60 秒轮询兜底（多标签页场景）。功能点关闭时 Client 会把自己注入的全部金额行从 DOM 摘掉，快速 off→on 不会双重注入
@@ -105,12 +105,14 @@
 - **`plugin_manager`**：`set_plugin` 行 entryId（带 `include:` 前缀：`include:dsh-overhaul-skill-manager` / `include:dsh-overhaul-float-monitor` / `include:dsh-overhaul-login-hider` / `include:dsh-overhaul-global-prompt` / `include:dsh-overhaul-cost-estimate`）+ `enabled`。
 - **用户补丁层**：覆盖对应行的 `disabled` 或 `config`。
 
-Client 侧 UI 自动跟随：`client.js` 每 5 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/global-prompt/agents-md`、`/api/cost-estimate/pricing`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测；金额预估的弹窗金额注入随同一路由存活）。
+Client 侧 UI 自动跟随：`client.js` 每 15 秒探测各功能点的 Host 路由（`/skill-manager/list`、`/api/float-monitor/snapshot`、`/api/global-prompt/agents-md`、`/api/cost-estimate/pricing`），路由出现/消失时自动挂载/卸载对应界面，无需刷新页面（Login Hider 为纯 Host 侧功能，无需 Client 探测；金额预估的弹窗金额注入随同一路由存活）。页面隐藏（`document.hidden`）时对账与全部兜底轮询暂停，恢复可见立即补一次——避免手机长开页面被周期请求持续唤醒无线电。
 
 ## 数据通道
 
 - `/skill-manager/*` → 技能管理路由（登录态）
-- `GET /api/float-monitor/snapshot` → 最新快照 + 历史环形缓冲（匿名路由，供浮窗轮询）
+- `GET /api/float-monitor/snapshot` → 最新快照 + 实时环形缓冲（匿名路由，供浮窗轮询）
+- `GET /api/float-monitor/history?from&to&step` → 历史序列（匿名；from/to 为 epoch ms，step 为聚合窗口秒数 ≥60，Host 自动放大窗口保证点数 ≤2000）
+- `POST /api/float-monitor/history/clear` → 清空全部历史记录（登录态）
 - `GET/HEAD/PUT /api/global-prompt/agents-md` → 全局 `AGENTS.md` 快照 / 写入（登录态；HEAD 探测用）
 - `GET/HEAD/PUT /api/cost-estimate/pricing` → 模型单价快照 / 写入 `$DSH_HOME/dsh-overhaul/model-pricing.json`（登录态；HEAD 探测用）
 
