@@ -1865,6 +1865,7 @@ window.__ModuleLoader__.load({
       title: '资源监控',
       cpu: 'CPU',
       memory: '内存',
+      swap: '交换分区',
       disk: '磁盘',
       gpu: 'GPU',
       network: '网络',
@@ -1908,6 +1909,7 @@ window.__ModuleLoader__.load({
       title: 'Resource Monitor',
       cpu: 'CPU',
       memory: 'Memory',
+      swap: 'Swap',
       disk: 'Disk',
       gpu: 'GPU',
       network: 'Network',
@@ -2403,6 +2405,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'fmon-rows' },
             row(t('cpu'), `${Math.round(s.cpu ?? 0)}% · ${s.cpuCores ?? '—'} ${t('cores')}`, s.cpu),
             row(t('memory'), `${s.mem?.fmtUsed} / ${s.mem?.fmtTotal}`, s.mem?.percent),
+            s.swap ? row(t('swap'), `${s.swap.fmtUsed} / ${s.swap.fmtTotal}`, s.swap.percent) : null,
             s.disk ? row(t('disk'), `${s.disk.fmtUsed} / ${s.disk.fmtTotal}`, s.disk.percent) : null,
             s.net
               ? h('div', { className: 'fmon-row' },

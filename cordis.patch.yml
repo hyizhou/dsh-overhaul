@@ -18,6 +18,7 @@
         sampleIntervalMs: 2000
         historyPoints: 90
         showDisk: true
+        showSwap: true
         showNetwork: true
         showTemperature: true
         showGpu: true

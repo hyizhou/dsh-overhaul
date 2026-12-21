@@ -28,6 +28,7 @@ const DEFAULTS = {
   sampleIntervalMs: 2000,
   historyPoints: 90,
   showDisk: true,
+  showSwap: true,
   showNetwork: true,
   showTemperature: true,
   showGpu: true,
@@ -64,6 +65,7 @@ export const Config = {
       intOpt(src, config, issues, 'historyPoints', 8, 720);
       intOpt(src, config, issues, 'historyRetentionDays', 1, 90);
       boolOpt(src, config, issues, 'showDisk');
+      boolOpt(src, config, issues, 'showSwap');
       boolOpt(src, config, issues, 'showNetwork');
       boolOpt(src, config, issues, 'showTemperature');
       boolOpt(src, config, issues, 'showGpu');

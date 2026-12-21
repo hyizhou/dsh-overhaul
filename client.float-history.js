@@ -33,6 +33,7 @@ window.__ModuleLoader__.load({
     const PCT_SERIES = [
       { key: 'cpu', label: 'cpu', color: 'var(--dsw-alias-state-business-primary)' },
       { key: 'mem', label: 'memory', color: '#8e7cc3' },
+      { key: 'swap', label: 'swap', color: '#d08770' },
       { key: 'gpu', label: 'gpu', color: '#2fa8a0' },
     ];
     const COLORS = {
@@ -238,7 +239,8 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'fhm-tip', style },
         h('div', { className: 'fhm-tip-time' }, fmtTime(point.t, withDate)),
         row(t('cpu'), fmtPct(point.cpu)), row(t('memory'), fmtPct(point.mem)),
-        point.gpu !== null ? row(t('gpu'), fmtPct(point.gpu)) : null,
+        point.swap != null ? row(t('swap'), fmtPct(point.swap)) : null,
+        point.gpu != null ? row(t('gpu'), fmtPct(point.gpu)) : null,
         point.rx !== null ? row(t('network'), `↓ ${fmtKbps(point.rx)} · ↑ ${fmtKbps(point.tx)}`) : null,
         point.temp !== null ? row(t('temperature'), fmtTemp(point.temp)) : null,
       );
@@ -325,7 +327,8 @@ window.__ModuleLoader__.load({
           ? (points.length
               ? h('div', { className: 'fhm-charts', onPointerLeave: () => setHoverT(null) },
                   h('div', { className: 'fhm-pct', ref: pctRef },
-                    h(FhBlock, { title: t('usageTitle'), points, series: PCT_SERIES.filter((s) => s.key !== 'gpu' || has('gpu')),
+                    h(FhBlock, { title: t('usageTitle'), points,
+                      series: PCT_SERIES.filter((s) => (s.key !== 'gpu' || has('gpu')) && (s.key !== 'swap' || has('swap'))),
                       step: data.step, yMax: 100, yFmt: fmtPct, height: 150, hoverT, setHoverT, t }),
                     hover ? h(FhTooltip, { point: hover, t, withDate, style: tipStyle }) : null),
                   has('rx') || has('tx')

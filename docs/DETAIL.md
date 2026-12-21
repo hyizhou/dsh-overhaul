@@ -32,12 +32,13 @@
 - 收起态与展开态共享同一窗口与位置记忆（localStorage），支持四边贴边吸附；窄屏自动变为底部抽屉（点击外部关闭）
 - **定位模型（已定稿）**：单窗口原地变形，胶囊与卡片共用一份位置记忆。曾试过「卡片独立于胶囊、可单独拖拽并单独记位置」的方案（`7ccb880`），当天回退（`8580ad3`）；两套模型互斥，12-17 确认保留原地变形——卡片与胶囊分家后，收起时两者可能相距很远，下次展开要找；原地变形则胶囊在哪卡片就在哪，收起折回原位，位置心智只有一份。不再重开独立面板方案
 - Host 按配置间隔采样；Client 轮询 `GET /api/float-monitor/snapshot`（匿名路由），页面隐藏时暂停轮询
+- Swap：展开卡片在内存行下方显示 `已用 / 总量` 与占用条（`showSwap` 开关，默认 true）。读数来自 `/proc/meminfo` 的 `SwapTotal` / `SwapFree`——procfs 不按容器隔离，Docker 里读到的也是宿主机全局值，无需 `hostProcPath`；没启用 swap 或非 Linux 时 Host 不下发该字段，卡片与历史图自动隐藏
 - 网络：汇总时剔除 `lo`，有物理网卡时只累加物理网卡（`docker0` / `veth` / `br-*` / `bond` / `tun` 等虚拟设备上的流量是物理网口的「影子」，一起加会翻倍）；多网卡机器在展开卡片里逐个列出各网口速度。**DSH 跑在 Docker 等容器里时**，容器网络命名空间与宿主机隔离，看不到整机流量，此时**不显示网络行**（宁可没有，也不显示一个只是容器自身几十 KB/s 的假数字）；要显示整机网速，给容器加 `-v /proc:/host/proc:ro`（或改用 `--network host`），插件会自动改读 `/host/proc/1/net/dev`，也可用 `hostProcPath` 指定挂载点
 - 温度：表头显式标明读数来源（`CPU 57.0 °C`，无 CPU 传感器时为 `最高 xx °C`），下方逐行列出 hwmon 里的**全部**传感器——CPU 封装、各核心（≥3 核合并为一行 `核心 0–3  56–58 °C` 区间）、NVMe、内存、主板 ACPI、WiFi 等；传感器很多时卡片内部滚动
 - GPU：仅支持 Intel 核显（i915 驱动），显示占用率与当前/最大频率。占用率由 RC6 休眠驻留计数推算（`1 − Δ休眠/Δ墙钟`）：重负载和空闲两端基本准，轻负载因休眠切换开销偏高；频率为寄存器直接读数。数据是 sysfs 全局属性，容器内读到的就是宿主机 GPU。非 i915 或读不到时自动隐藏该行（amdgpu / NVIDIA 未实现）
-- **历史记录页**：展开后的窗口头部有「实时 / 历史记录」两个页签（记住上次所在页签；历史页窗口更宽以容纳图表）。历史页按 1 小时 / 6 小时 / 24 小时 / 7 天切换范围，以折线图回看走势：占用类指标（CPU、内存、GPU）共用 0–100% 坐标，网络（↓/↑）与 CPU 温度各有独立小图；图例旁给出期间均值与峰值，悬停显示竖线与该时刻各项读数，没数据的时间段画成断点。页脚可清空全部历史（需登录态，二次确认）
+- **历史记录页**：展开后的窗口头部有「实时 / 历史记录」两个页签（记住上次所在页签；历史页窗口更宽以容纳图表）。历史页按 1 小时 / 6 小时 / 24 小时 / 7 天切换范围，以折线图回看走势：占用类指标（CPU、内存、Swap、GPU）共用 0–100% 坐标（主机没有 Swap 时该曲线不画），网络（↓/↑）与 CPU 温度各有独立小图；图例旁给出期间均值与峰值，悬停显示竖线与该时刻各项读数，没数据的时间段画成断点。页脚可清空全部历史（需登录态，二次确认）
 - **历史数据怎么存**：Host 采样循环把每个样本交给 `history-store.js`，按**分钟桶**聚合（均值 + 峰值 + 样本数），每分钟结束追加到「当天」记录并落盘一次（约 150 KB/天），卸载时把未满一分钟的桶也落盘。存储按 DSH 规范走 `storageDomain`：domain `dsh_overhaul_monitor_history`（version 1，**per-record** 布局，表 `days`，键 `d<YYYYMMDD>` UTC 日期），落盘位置 `$DSH_HOME/storages/dsh_overhaul_monitor_history/days/`——per-record 让每次只重写当天那一个文件，旧日期文件落盘后不再碰；换成 SQLite 后端时 layout 被忽略、每次 put 就是一行 upsert，同样合适。查询由 Host 把范围内各天的分钟桶按 `step` 窗口（按样本数加权平均、峰值取最大）聚合成有界的点数返回；保留期外的日期记录在打开与跨天时自动删除
-- 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showDisk`（默认 true）、`showNetwork`（默认 true）、`showTemperature`（默认 true，Linux 经 `/sys/class/hwmon` 采样、退化 `/sys/class/thermal`；无传感器时详情卡片自动隐藏温度块）、`showGpu`（默认 true，仅 i915 生效；关闭后胶囊退回两环、详情卡片隐藏 GPU 行）、`hostProcPath`（默认 `''` 自动探测 `/host/proc`、`/hostproc`；填容器内宿主机 `/proc` 挂载点的绝对路径）、`recordHistory`（默认 true；关闭后不再归档，历史页提示「未开启」）、`historyRetentionDays`（默认 7，1–90）
+- 配置：`sampleIntervalMs`（默认 2000，≥500）、`historyPoints`（默认 90，8–720）、`showSwap`（默认 true，读 `/proc/meminfo`）、`showDisk`（默认 true）、`showNetwork`（默认 true）、`showTemperature`（默认 true，Linux 经 `/sys/class/hwmon` 采样、退化 `/sys/class/thermal`；无传感器时详情卡片自动隐藏温度块）、`showGpu`（默认 true，仅 i915 生效；关闭后胶囊退回两环、详情卡片隐藏 GPU 行）、`hostProcPath`（默认 `''` 自动探测 `/host/proc`、`/hostproc`；填容器内宿主机 `/proc` 挂载点的绝对路径）、`recordHistory`（默认 true；关闭后不再归档，历史页提示「未开启」）、`historyRetentionDays`（默认 7，1–90）
 
 ### 3. 隐藏登录入口
 

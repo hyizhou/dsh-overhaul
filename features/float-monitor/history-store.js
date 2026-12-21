@@ -8,9 +8,9 @@
  *   domain  name = 'dsh_overhaul_monitor_history', version = 1, layout = 'per-record'
  *   table   days   key = 'd<YYYYMMDD>'（UTC 日期）  value = { day, buckets: Bucket[] }
  *
- *   Bucket = { t, n, cpu, cpuMax, mem, memMax, gpu, gpuMax, rx, tx, temp, disk }
+ *   Bucket = { t, n, cpu, cpuMax, mem, memMax, swap, swapMax, gpu, gpuMax, rx, tx, temp, disk }
  *     t 桶起点（epoch ms，对齐到分钟）  n 样本数  cpu/mem/gpu 均值 %  *Max 峰值 %
- *     rx/tx 均值 KB/s  temp 最高 CPU 温度 ℃  disk 均值 %；无读数的指标为 null
+ *     rx/tx 均值 KB/s  temp 最高 CPU 温度 ℃  disk/swap 均值 %；无读数的指标为 null
  *
  * 为什么是 per-record、按天一条：JSON 后端 single 布局每次写入都重写整个 domain，
  * 而这里一分钟写一次、一天 1440 个桶（约 150 KB）；per-record 只重写当天那一个
@@ -51,11 +51,13 @@ function schema(validate, label) {
 const DAY_RE = /^d\d{8}$/;
 
 function numOrNull(v, min, max) {
-  return v === null || (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max);
+  // == null 同时接受 undefined：swap 字段晚于旧版本桶加入，读旧天记录时该字段缺失。
+  return v == null || (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max);
 }
 
 const BUCKET_FIELDS = [
   ['cpu', 0, 100], ['cpuMax', 0, 100], ['mem', 0, 100], ['memMax', 0, 100],
+  ['swap', 0, 100], ['swapMax', 0, 100],
   ['gpu', 0, 100], ['gpuMax', 0, 100], ['rx', 0, 1e9], ['tx', 0, 1e9], ['temp', -100, 500], ['disk', 0, 100],
 ];
 
@@ -118,7 +120,7 @@ export function dayKeysBetween(from, to) {
 /** 新的累计器：sum 累加、max 取峰、cnt 计有读数的样本数。 */
 function newAcc(t) {
   return { t, n: 0, cpuSum: 0, cpuMax: 0, cpuCnt: 0, memSum: 0, memMax: 0, gpuSum: 0, gpuMax: 0, gpuCnt: 0,
-    rxSum: 0, rxCnt: 0, txSum: 0, txCnt: 0, tempMax: null, diskSum: 0, diskCnt: 0 };
+    swapSum: 0, swapMax: 0, swapCnt: 0, rxSum: 0, rxCnt: 0, txSum: 0, txCnt: 0, tempMax: null, diskSum: 0, diskCnt: 0 };
 }
 
 /** 把一个快照累进累计器。缺读数的指标跳过（不计入分母）。 */
@@ -127,6 +129,8 @@ function addSample(acc, s) {
   if (Number.isFinite(s.cpu)) { acc.cpuSum += s.cpu; acc.cpuMax = Math.max(acc.cpuMax, s.cpu); acc.cpuCnt += 1; }
   const mem = s.mem?.percent;
   if (Number.isFinite(mem)) { acc.memSum += mem; acc.memMax = Math.max(acc.memMax, mem); }
+  const swap = s.swap?.percent;
+  if (Number.isFinite(swap)) { acc.swapSum += swap; acc.swapMax = Math.max(acc.swapMax, swap); acc.swapCnt += 1; }
   const gpu = s.gpu?.busy;
   if (Number.isFinite(gpu)) { acc.gpuSum += gpu; acc.gpuMax = Math.max(acc.gpuMax, gpu); acc.gpuCnt += 1; }
   const rx = s.net?.rxKbps;
@@ -151,6 +155,8 @@ function finalize(acc) {
     cpuMax: acc.cpuCnt > 0 ? r1(acc.cpuMax) : null,
     mem: avg(acc.memSum, acc.n),
     memMax: acc.n > 0 ? r1(acc.memMax) : null,
+    swap: avg(acc.swapSum, acc.swapCnt),
+    swapMax: acc.swapCnt > 0 ? r1(acc.swapMax) : null,
     gpu: avg(acc.gpuSum, acc.gpuCnt),
     gpuMax: acc.gpuCnt > 0 ? r1(acc.gpuMax) : null,
     rx: avg(acc.rxSum, acc.rxCnt),
@@ -182,6 +188,7 @@ export function aggregate(minuteBuckets, from, stepSec) {
     acc.n += n;
     if (b.cpu !== null) { acc.cpuSum += b.cpu * n; acc.cpuMax = Math.max(acc.cpuMax, b.cpuMax ?? b.cpu); acc.cpuCnt += n; }
     if (b.mem !== null) { acc.memSum += b.mem * n; acc.memMax = Math.max(acc.memMax, b.memMax ?? b.mem); }
+    if (b.swap != null) { acc.swapSum += b.swap * n; acc.swapMax = Math.max(acc.swapMax, b.swapMax ?? b.swap); acc.swapCnt += n; }
     if (b.gpu !== null) { acc.gpuSum += b.gpu * n; acc.gpuMax = Math.max(acc.gpuMax, b.gpuMax ?? b.gpu); acc.gpuCnt += n; }
     if (b.rx !== null) { acc.rxSum += b.rx * n; acc.rxCnt += n; }
     if (b.tx !== null) { acc.txSum += b.tx * n; acc.txCnt += n; }

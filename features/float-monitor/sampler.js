@@ -1,13 +1,13 @@
 /**
  * Float Monitor —— 采样器：读取 DSH Host 所在机器的系统资源。
  *
- * CPU / 内存 / 负载来自 os，磁盘来自 statfs；网络见 net.js，GPU（i915）/ 温度见 sensors.js。
+ * CPU / 内存 / 负载来自 os，swap 与磁盘来自 /proc 与 statfs；网络见 net.js，GPU（i915）/ 温度见 sensors.js。
  * 这里只负责「读数」，不负责采样节奏、历史落盘与 HTTP 路由（见 host.js / history-store.js）。
  *
  * createSampler(config) → { sampleOnce(): Promise<{ sample, cpuTimes, netBytes, rc6Ms }> }
  *   sample 即路由下发给 Client 的快照；其余字段是下一次采样做差分要用的原始计数。
  */
-import { statfs } from 'node:fs/promises';
+import { readFile, statfs } from 'node:fs/promises';
 import * as os from 'node:os';
 import { netBytes } from './net.js';
 import { probeI915, readTemps, summarizeTemps, readTrim } from './sensors.js';
@@ -40,8 +40,39 @@ function fmtBytes(n) {
 }
 
 /**
+ * Swap 读数：/proc/meminfo 的 SwapTotal / SwapFree（kB → 字节）。
+ * procfs 不按容器隔离，容器内读到的也是宿主机全局值，无需 hostProcPath；
+ * 没启用 swap（SwapTotal=0）或读不到 /proc（非 Linux）时返回 null，UI 据此隐藏该行。
+ */
+async function readSwap() {
+  if (os.platform() !== 'linux') return null;
+  let text;
+  try {
+    text = await readFile('/proc/meminfo', 'utf-8');
+  } catch {
+    return null;
+  }
+  const kb = (key) => {
+    const m = text.match(new RegExp(`^${key}:\\s+(\\d+) kB`, 'm'));
+    return m ? Number(m[1]) * 1024 : NaN;
+  };
+  const total = kb('SwapTotal');
+  if (!Number.isFinite(total) || total <= 0) return null;
+  const free = kb('SwapFree');
+  const used = Math.max(0, Math.min(total, total - (Number.isFinite(free) ? free : 0)));
+  return {
+    total,
+    used,
+    avail: Number.isFinite(free) ? free : null,
+    percent: (used / total) * 100,
+    fmtTotal: fmtBytes(total),
+    fmtUsed: fmtBytes(used),
+  };
+}
+
+/**
  * 建一个采样器。config 为本行 Config 校验后的配置
- * （showDisk / showNetwork / showTemperature / showGpu / hostProcPath）。
+ * （showSwap / showDisk / showNetwork / showTemperature / showGpu / hostProcPath）。
  */
 export function createSampler(config) {
   let prev = null;
@@ -73,12 +104,14 @@ export function createSampler(config) {
       fmtTotal: fmtBytes(totalMem),
       fmtUsed: fmtBytes(usedMem),
     };
+    const swap = config.showSwap ? await readSwap() : null;
     const net = await netBytes(config, netState);
     const sample = {
       t: now,
       cpu,
       cpuCores: cpus,
       mem,
+      swap,
       load: [...(os.loadavg?.() ?? [])].slice(0, 3),
       uptimeSec: Math.round(os.uptime()),
       hostname: os.hostname(),
