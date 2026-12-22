@@ -6,8 +6,10 @@
  * 注册格式遵循 DSH client-modules 的包内 chunk 约定：
  *   id = 包名，chunk = 'client.<name>.js'，factory 返回模块导出。
  *
- * 页面内容：时间范围切换（1 小时 / 6 小时 / 24 小时 / 7 天）→ 折线图（占用类指标
- * 共用 0–100% 坐标；网络、温度各自独立小图）→ 悬停读数 → 期间均值 / 峰值 → 清空。
+ * 页面内容：时间范围切换（1 小时 / 6 小时 / 24 小时 / 7 天）→ 折线图（占用类拆两张：
+ * CPU/GPU 一张、内存/Swap 一张，各自共用 0–100% 坐标；网络、温度各自独立小图）→
+ * 悬停读数 → 期间均值 / 峰值 → 清空。图表区超过窗口高度时在窗口内滚动，
+ * 窗口大小不随内容变化。
  * 数据来自 GET /api/float-monitor/history?from&to&step（Host 按窗口聚合好的分钟桶）。
  * 文案经入口的 float-monitor 词典（props.t）获取；样式只用主题 token。
  */
@@ -30,11 +32,14 @@ window.__ModuleLoader__.load({
       { id: '7d', ms: 7 * 24 * 3600_000, step: 3600, label: 'range7d' },
     ];
     const RANGE_IDS = RANGES.map((r) => r.id);
-    const PCT_SERIES = [
+    /** 占用类折线拆两张图：CPU/GPU 一张、内存/Swap 一张，各自共用 0–100% 坐标。 */
+    const PCT_CPU_GPU = [
       { key: 'cpu', label: 'cpu', color: 'var(--dsw-alias-state-business-primary)' },
+      { key: 'gpu', label: 'gpu', color: '#2fa8a0' },
+    ];
+    const PCT_MEM_SWAP = [
       { key: 'mem', label: 'memory', color: '#8e7cc3' },
       { key: 'swap', label: 'swap', color: '#d08770' },
-      { key: 'gpu', label: 'gpu', color: '#2fa8a0' },
     ];
     const COLORS = {
       rx: '#3b82f6', tx: '#f59e0b', temp: '#e06c4a',
@@ -121,7 +126,7 @@ window.__ModuleLoader__.load({
     /**
      * 读数框的定位：始终放在悬浮竖线的另一侧（鼠标在左半边 → 框在右侧，
      * 反之在左侧），紧贴竖线旁 10px，绝不盖住选中列。
-     * boxW 为 .fhm-pct 的 CSS 宽度；按 FhChart 同样的 meet 缩放算出竖线的像素位置。
+     * boxW 为图表容器的 CSS 宽度（与每张图等宽）；按 FhChart 同样的 meet 缩放算出竖线的像素位置。
      */
     function tooltipStyle(hoverT, points, step, boxW) {
       if (hoverT === null || hoverT === undefined || !points.length || !boxW) return null;
@@ -233,16 +238,19 @@ window.__ModuleLoader__.load({
 
     // ── 悬停读数 ─────────────────────────────────────────────────────
 
-    function FhTooltip({ point, t, withDate, style }) {
+    /** keys：只显示该图包含的指标行（undefined = 全部）。 */
+    function FhTooltip({ point, t, withDate, style, keys }) {
       if (!point) return null;
       const row = (label, v) => h('div', { key: label, className: 'fhm-tip-row' }, h('span', null, label), h('b', null, v));
+      const show = (k) => !keys || keys.includes(k);
       return h('div', { className: 'fhm-tip', style },
         h('div', { className: 'fhm-tip-time' }, fmtTime(point.t, withDate)),
-        row(t('cpu'), fmtPct(point.cpu)), row(t('memory'), fmtPct(point.mem)),
-        point.swap != null ? row(t('swap'), fmtPct(point.swap)) : null,
-        point.gpu != null ? row(t('gpu'), fmtPct(point.gpu)) : null,
-        point.rx !== null ? row(t('network'), `↓ ${fmtKbps(point.rx)} · ↑ ${fmtKbps(point.tx)}`) : null,
-        point.temp !== null ? row(t('temperature'), fmtTemp(point.temp)) : null,
+        show('cpu') ? row(t('cpu'), fmtPct(point.cpu)) : null,
+        show('mem') ? row(t('memory'), fmtPct(point.mem)) : null,
+        show('swap') && point.swap != null ? row(t('swap'), fmtPct(point.swap)) : null,
+        show('gpu') && point.gpu != null ? row(t('gpu'), fmtPct(point.gpu)) : null,
+        show('net') && point.rx !== null ? row(t('network'), `↓ ${fmtKbps(point.rx)} · ↑ ${fmtKbps(point.tx)}`) : null,
+        show('temp') && point.temp !== null ? row(t('temperature'), fmtTemp(point.temp)) : null,
       );
     }
 
@@ -254,7 +262,10 @@ window.__ModuleLoader__.load({
       });
       const [data, setData] = useState(null); // { points, from, to, step, recorded, retentionDays }
       const [status, setStatus] = useState('loading'); // loading | ready | error
-      const [hoverT, setHoverT] = useState(null);
+      // 悬停状态带触发来源（哪张图）：读数框渲染在该图的容器里，且只列该图的指标。
+      const [hover, setHover] = useState(null); // { t, block } | null
+      const hoverT = hover?.t ?? null;
+      const pickHover = (block) => (ts) => setHover(ts === null ? null : { t: ts, block });
       const [confirmClear, setConfirmClear] = useState(false);
       const [busy, setBusy] = useState(false);
       const range = RANGES.find((r) => r.id === rangeId) ?? RANGES[0];
@@ -298,10 +309,14 @@ window.__ModuleLoader__.load({
       const points = data?.points ?? [];
       const has = (key) => points.some((p) => p[key] !== null && p[key] !== undefined);
       const withDate = (data?.to ?? 0) - (data?.from ?? 0) > 26 * 3600_000;
-      const hover = hoverT !== null ? points.find((p) => p.t === hoverT) : null;
-      // 读数框定位要用 .fhm-pct 的实际宽度（首次渲染 ref 未挂，hover 时早已挂上）。
+      const hoverPt = hoverT !== null ? points.find((p) => p.t === hoverT) ?? null : null;
+      // 读数框定位要用图表容器的实际宽度（首次渲染 ref 未挂，hover 时早已挂上）。
       const pctRef = useRef(null);
       const tipStyle = tooltipStyle(hoverT, points, data?.step ?? 60, pctRef.current?.clientWidth ?? 0);
+      /** 一个「带读数框」的指标区：读数框放在各自的相对定位容器里，跟随悬停的图。 */
+      const pctBlock = (id, keys, child) => h('div', { className: 'fhm-pct', key: id },
+        child,
+        hover?.block === id && hoverPt ? h(FhTooltip, { point: hoverPt, t, withDate, style: tipStyle, keys }) : null);
 
       return h('div', { className: 'fhm fhm-mounted' },
         h('style', { dangerouslySetInnerHTML: { __html: HISTORY_CSS } }),
@@ -325,22 +340,27 @@ window.__ModuleLoader__.load({
         status === 'error' ? h('div', { className: 'fhm-empty' }, t('historyError')) : null,
         status === 'ready' && data
           ? (points.length
-              ? h('div', { className: 'fhm-charts', onPointerLeave: () => setHoverT(null) },
-                  h('div', { className: 'fhm-pct', ref: pctRef },
-                    h(FhBlock, { title: t('usageTitle'), points,
-                      series: PCT_SERIES.filter((s) => (s.key !== 'gpu' || has('gpu')) && (s.key !== 'swap' || has('swap'))),
-                      step: data.step, yMax: 100, yFmt: fmtPct, height: 150, hoverT, setHoverT, t }),
-                    hover ? h(FhTooltip, { point: hover, t, withDate, style: tipStyle }) : null),
+              ? h('div', { className: 'fhm-charts', ref: pctRef, onPointerLeave: () => setHover(null) },
+                  pctBlock('cpu-gpu', ['cpu', 'gpu'],
+                    h(FhBlock, { title: `${t('cpu')} / ${t('gpu')}`, points,
+                      series: PCT_CPU_GPU.filter((s) => s.key !== 'gpu' || has('gpu')),
+                      step: data.step, yMax: 100, yFmt: fmtPct, height: 150, hoverT, setHoverT: pickHover('cpu-gpu'), t })),
+                  pctBlock('mem-swap', ['mem', 'swap'],
+                    h(FhBlock, { title: `${t('memory')} / ${t('swap')}`, points,
+                      series: PCT_MEM_SWAP.filter((s) => s.key !== 'swap' || has('swap')),
+                      step: data.step, yMax: 100, yFmt: fmtPct, height: 120, hoverT, setHoverT: pickHover('mem-swap'), t })),
                   has('rx') || has('tx')
-                    ? h(FhBlock, { title: t('network'), points,
+                    ? pctBlock('net', ['net'],
+                        h(FhBlock, { title: t('network'), points,
                         series: [
                           ...(has('rx') ? [{ key: 'rx', label: 'netDown', color: COLORS.rx }] : []),
                           ...(has('tx') ? [{ key: 'tx', label: 'netUp', color: COLORS.tx }] : []),
-                        ], step: data.step, yFmt: fmtKbps, height: 100, hoverT, setHoverT, t })
+                        ], step: data.step, yFmt: fmtKbps, height: 100, hoverT, setHoverT: pickHover('net'), t }))
                     : null,
                   has('temp')
-                    ? h(FhBlock, { title: t('temperature'), points, series: [{ key: 'temp', label: 'tempMax', color: COLORS.temp }],
-                        step: data.step, yFmt: fmtTemp, height: 100, hoverT, setHoverT, t })
+                    ? pctBlock('temp', ['temp'],
+                        h(FhBlock, { title: t('temperature'), points, series: [{ key: 'temp', label: 'tempMax', color: COLORS.temp }],
+                          step: data.step, yFmt: fmtTemp, height: 100, hoverT, setHoverT: pickHover('temp'), t }))
                     : null,
                   h('div', { className: 'fhm-foot' },
                     data.recorded === false ? h('span', { className: 'fhm-warn' }, t('recordingOff')) : null,
@@ -378,6 +398,7 @@ window.__ModuleLoader__.load({
 .fhm-dot{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}
 .fhm-stat{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
 .fhm-axis{font-size:9px;fill:var(--dsw-alias-label-tertiary);font-family:inherit}
+.fhm-charts{max-height:min(485px,calc(100dvh - 116px));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .fhm-pct{position:relative}
 .fhm-tip{position:absolute;top:46px;z-index:2;pointer-events:none;min-width:132px;padding:6px 8px;border-radius:8px;background:var(--dsw-alias-bg-base);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-panel);font-size:11px}
 .fhm-tip-time{color:var(--dsw-alias-label-tertiary);margin-bottom:2px;font-variant-numeric:tabular-nums}
