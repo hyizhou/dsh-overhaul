@@ -399,6 +399,10 @@ window.__ModuleLoader__.load({
 .fhm-stat{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
 .fhm-axis{font-size:9px;fill:var(--dsw-alias-label-tertiary);font-family:inherit}
 .fhm-charts{max-height:min(485px,calc(100dvh - 116px));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+/* 触屏端（手机）取消图表区内层滚动：内层滚不动外层（overscroll-behavior:contain
+   还会拦住滚动链），两套滚动条叠在底部面板里既挤又滚不到底；内容自然撑高，
+   由展开面板自身（.fmon-panel-sheet / .fmon-shell-open）单层整页滚动。 */
+@media (pointer:coarse){.fhm-charts{max-height:none;overflow:visible;overscroll-behavior:auto}}
 .fhm-pct{position:relative}
 .fhm-tip{position:absolute;top:46px;z-index:2;pointer-events:none;min-width:132px;padding:6px 8px;border-radius:8px;background:var(--dsw-alias-bg-base);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-panel);font-size:11px}
 .fhm-tip-time{color:var(--dsw-alias-label-tertiary);margin-bottom:2px;font-variant-numeric:tabular-nums}

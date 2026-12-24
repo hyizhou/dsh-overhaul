@@ -3896,8 +3896,9 @@ window.__ModuleLoader__.load({
 
     // ── 金额引擎 ────────────────────────────────────────────────
 
-    /** 「1,029 tok / Tok 1.029」这类纯数字读数（允许千分位分隔符与 tok 后缀）。 */
-    const BUCKET_RE = /^\s*(?:tok(?:en)?s?)?[\s\d.,'\u00A0\u202F\u066C]+(?:tok(?:en)?s?)?\s*$/i;
+    /** 「1,029 tok / Tok 1.029 / Jeton 1 029 / 1.029-Token / 1 029 ток」这类纯数字读数
+     *  （允许千分位分隔符、连字符与各语言 locale 的 tok 前后缀词）。 */
+    const BUCKET_RE = /^\s*(?:tok(?:en)?s?|jetons?|ток)?[\s\d.,'\u00A0\u202F\u066C-]+(?:tok(?:en)?s?|jetons?|ток)?\s*$/i;
 
     /** 从 dd 里取整段正文的首个文本节点（输出行可能带「含推理」span，只算主数字）。 */
     function ddMainText(el) {
@@ -3943,6 +3944,44 @@ window.__ModuleLoader__.load({
       const anchor = /position-anchor\s*:\s*(--[\w-]+)/.exec(panel.getAttribute('style') || '');
       if (!anchor) return null;
       return document.querySelector('[style*="anchor-name: ' + anchor[1] + '"]');
+    }
+
+    /**
+     * 单条消息弹窗的归属：{ sessionId, turn }。
+     * 用量 pill 根元素在宿主消息尾部容器（data-turn-tail = turn 号）内，可以精确
+     * 对应到会话成本表里的某一轮；sessionId 取 pill 绑定，缺失时回退当前会话。
+     * 两者都拿不到时 turn 为 null（仍可按 sessionId 走模型回退）。
+     */
+    function dialogOwnerOf(dl) {
+      const pill = pillForDl(dl);
+      if (!pill) return null;
+      let sessionId = pillSession.get(pill);
+      if (!sessionId && currentSession) sessionId = currentSession.id;
+      if (!sessionId) return null;
+      const tail = pill.closest ? pill.closest('[data-turn-tail]') : null;
+      const turn = tail ? parseInt(tail.getAttribute('data-turn-tail') || '', 10) : NaN;
+      return { sessionId: sessionId, turn: Number.isFinite(turn) ? turn : null };
+    }
+
+    /**
+     * 弹窗没写「提供方 / 模型」行时的模型回退：该轮发生过 LLM 重试时，宿主
+     * deriveTurnTokenUsage 会整体省略 routes（弹窗里没有模型行，DOM 解析不到），
+     * 此时按会话成本表里最近一轮用过的模型估（同一会话很少中途换模型），
+     * 再退到设置页的「会话窗口默认」。都拿不到 → 空数组（不显示金额）。
+     */
+    function fallbackRoutes(owner) {
+      if (owner && owner.sessionId) {
+        const record = sessionCosts.get(owner.sessionId);
+        if (record) {
+          let last = null;
+          for (const tc of record.turns.values()) {
+            if (tc.routes.length > 0) last = tc.routes;
+          }
+          if (last) return last;
+        }
+      }
+      const data = pricingBox.data;
+      return data && data.defaultKey ? [data.defaultKey] : [];
     }
 
     /** 当前本地时刻 "HH:MM"。 */
@@ -4052,7 +4091,6 @@ window.__ModuleLoader__.load({
     // { turn, time, routes:[key], buckets:{input,cacheRead,cacheWrite,output}, cost:{cache,input,output,total} | null, priced:boolean }
 
     const sessionCosts = new Map();
-    let scheduledSessions = new Set();
     let idleHandle = null;
 
     /** stream 最后一个 usage chunk。 */
@@ -4076,7 +4114,11 @@ window.__ModuleLoader__.load({
         if (!cur || !cur.usage) { cur = null; return; }
         let t = turns.get(cur.turn);
         if (!t) { t = { time: cur.time, attempts: [] }; turns.set(cur.turn, t); }
-        t.attempts.push({ key: cur.key || null, usage: cur.usage });
+        t.attempts.push({ key: cur.key || null, usage: cur.usage, step: cur.step });
+        // 同一 step 内被 llm/retry 关闭、已吐出 usage 的失败 attempt 没有 message 可取模型，
+        // 但重试走的是同一条 route：等本 step 的 assistant/message 到了，把模型回填给它，
+        // 这部分已计费的 token 才不会按 0 算。
+        if (cur.key) for (const a of t.attempts) if (a.step === cur.step && !a.key) a.key = cur.key;
         if (!t.time && cur.time) t.time = cur.time;
         cur = null;
       };
@@ -4095,7 +4137,9 @@ window.__ModuleLoader__.load({
             const src = d.message.source;
             if (src && src.provider && src.model) cur.key = src.provider + '/' + src.model;
           }
-          if (ev.type === 'assistant/message') commit();
+          // assistant/attempt 是「已关闭、未产出消息」的 attempt（失败 / 被取消 / 流错误）：
+          // 到此即结算，否则它的 usage 会被同 step 重试后的 assistant/message 覆盖掉。
+          commit();
           continue;
         }
         if (ev.type === 'llm/retry' || ev.type === 'step/end') { commit(); continue; }
@@ -4188,27 +4232,25 @@ window.__ModuleLoader__.load({
     const COMPUTE_MIN_INTERVAL = 3000;
     let lastComputeAt = 0;
     let throttleHandle = null;
-    let scheduledBinding = null;
-    let scheduledDone = null;
+    /** 待算会话 → { binding, done }：多个会话并发请求时各自绑定，flush 互不串号。 */
+    const scheduledEntries = new Map();
 
     function scheduleSession(sessionId, binding, onDone) {
-      scheduledSessions.add(sessionId);
-      scheduledBinding = binding;
-      scheduledDone = onDone;
+      scheduledEntries.set(sessionId, { binding: binding, done: onDone });
       if (idleHandle !== null || throttleHandle !== null) return;
       const w = typeof window !== 'undefined' ? window : null;
       const arm = function () {
         const run = function () {
           idleHandle = null;
           lastComputeAt = Date.now();
-          const ids = Array.from(scheduledSessions); scheduledSessions.clear();
-          const binding = scheduledBinding;
-          const onDone = scheduledDone;
-          scheduledBinding = null; scheduledDone = null;
-          for (const id of ids) {
-            try { sessionCostsOf(id, binding, true); } catch (error) { console.warn('[dsh-overhaul] cost-estimate: 会话成本计算失败', error); }
+          const entries = Array.from(scheduledEntries);
+          scheduledEntries.clear();
+          for (const entry of entries) {
+            try { sessionCostsOf(entry[0], entry[1].binding, true); } catch (error) { console.warn('[dsh-overhaul] cost-estimate: 会话成本计算失败', error); }
           }
-          if (typeof onDone === 'function') onDone();
+          for (const entry of entries) {
+            if (typeof entry[1].done === 'function') entry[1].done();
+          }
         };
         if (w && typeof w.requestIdleCallback === 'function') idleHandle = w.requestIdleCallback(run, { timeout: 1000 });
         else idleHandle = setTimeout(run, 0);
@@ -4219,9 +4261,7 @@ window.__ModuleLoader__.load({
     }
 
     function cancelScheduledSessions() {
-      scheduledSessions.clear();
-      scheduledBinding = null;
-      scheduledDone = null;
+      scheduledEntries.clear();
       if (throttleHandle !== null) { clearTimeout(throttleHandle); throttleHandle = null; }
       const w = typeof window !== 'undefined' ? window : null;
       if (idleHandle !== null) {
@@ -4437,16 +4477,37 @@ window.__ModuleLoader__.load({
       if (parsed && dl.hasAttribute('data-session-stats-usage')) {
         // 会话级弹窗：金额 = 各轮之和（每轮按自己的模型计价），来自会话成本表；不用「默认模型 × 总量」。
         const pill = pillForDl(dl);
-        const sessionId = pill ? pillSession.get(pill) : undefined;
+        let sessionId = pill ? pillSession.get(pill) : undefined;
+        // pill 绑定丢失（anchor 属性读不到 / dock 锚点未挂载）时回退当前会话，否则永不显示
+        if (!sessionId && currentSession) sessionId = currentSession.id;
         const record = sessionId ? sessionCosts.get(sessionId) : null;
         const total = record ? totalOfTurns(record.turns) : null;
         if (total !== null && total.total > 0) costs = total;
         // 成本表还没算出来 → 让 dock 锚点安排一次后台计算，算完 resyncAll 会再刷这个 dl
         if (!record) requestSessionCompute(t);
       } else if (parsed) {
-        // 单条消息：按消息发生时刻判定峰谷（账单按请求发出时间算）
-        const rule = pickRule(parsed, messageClockOf(dl) || nowClock());
-        costs = rule ? computeCosts(parsed.buckets, rule) : null;
+        // 单条消息：优先用会话成本表里该轮的精确记录（按消息发生时刻判定峰谷，账单按请求
+        // 发出时间算）。事件流数据不受 DOM 结构影响，且该轮发生过 LLM 重试时宿主弹窗
+        // 整体省略「提供方 / 模型」行，DOM 解析拿不到模型；此时才回退：
+        // 会话最近一轮的模型 → 设置页默认模型 → 都没有则不显示。
+        const clock = messageClockOf(dl) || nowClock();
+        const owner = dialogOwnerOf(dl);
+        let turnResolved = false;
+        if (owner) {
+          const record = sessionCosts.get(owner.sessionId);
+          const tc = record && owner.turn !== null ? record.turns.get(owner.turn) : undefined;
+          if (!record) requestSessionCompute(t);
+          if (tc) {
+            // 该轮模型已知：金额用事件流算好的结果；模型没价就是没价，不换模型估算
+            costs = tc.cost;
+            turnResolved = true;
+          }
+        }
+        if (!costs && !turnResolved) {
+          const routes = parsed.routes.length > 0 ? parsed.routes : fallbackRoutes(owner);
+          const rule = routes.length > 0 ? priceForRoutes(routes, clock) : null;
+          costs = rule ? computeCosts(parsed.buckets, rule) : null;
+        }
       }
       if (!costs) {
         removeInjected(dl);
