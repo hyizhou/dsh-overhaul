@@ -12,19 +12,21 @@
  *             2 秒窗口下实测误差 < 2%，整机聚合后可忽略。
  *   os        以上都没有（Windows / macOS，或 Linux 上两者都被封锁）：退回 os.cpus()。
  *
- * 在线核集合变化（热插拔）的那一次不做差分——计数不可比，busy 记 null。
+ * 热插拔（手机常把空闲的大核整个关掉）：
+ *   - 只统计在线核，`online` 每次采样都读——被关掉的核计数不再增长，晚一拍就会被当成满载；
+ *   - 在线集合变化的那一次不做差分（计数不可比），busy 记 null，下一拍恢复；
+ *   - 簇的编号（小核 / 大核 / 超大核）按全部 CPU 的最高频率定一次模板，不随关核漂移，
+ *     簇里只计在线的核；标题核数固定为机器的总核数。
  *
  * createCpuSource() → { backend, init, read(nowMs) }
  *   read → { busy: number|null, cores: number, clusters: [{ tier, cores, busy, maxMhz, curMhz }]|null }
- *   clusters 仅 cpuidle 后端且机器有 ≥ 2 个频率簇时给出。
+ *   clusters 仅 cpuidle 后端且机器有 ≥ 2 个频率簇时给出（只含有在线核的簇）。
  */
 import * as os from 'node:os';
 import { readFile, readdir } from 'node:fs/promises';
 import { procFileIsReal, readRealProc } from './procstats.js';
 
 const SYS_CPU = '/sys/devices/system/cpu';
-/** 在线核列表的缓存时间：热插拨很少发生，但每次采样重读一次也只需一个文件。 */
-const ONLINE_TTL_MS = 10_000;
 
 const clampPct = (v) => Math.max(0, Math.min(100, v));
 
@@ -61,15 +63,19 @@ function parseProcStat(text) {
 
 // ── cpuidle 后端 ────────────────────────────────────────────────────────
 
-/** 每核读数按 cpuinfo_max_freq 分簇（同簇共享一个调频策略），按频率升序编号 tier。 */
-function summarizeClusters(ids, perCore, freq, meta) {
+/**
+ * 在线核按 cpuinfo_max_freq 分簇（同簇共享一个调频策略），tier 取自模板 tiers
+ * （Map<maxMhz, tier>）。只输出有在线核的簇，按频率升序。
+ */
+function summarizeClusters(ids, perCore, freq, meta, tiers) {
+  if (tiers.size < 2) return null;
   const groups = new Map();
   ids.forEach((id, i) => {
-    const maxMhz = meta.get(id)?.maxMhz ?? 0;
+    const maxMhz = meta.get(id)?.maxMhz;
     const key = String(maxMhz);
     let g = groups.get(key);
     if (!g) {
-      g = { maxMhz: maxMhz || null, cores: 0, busySum: 0, curMhz: null };
+      g = { maxMhz, cores: 0, busySum: 0, curMhz: null };
       groups.set(key, g);
     }
     g.cores += 1;
@@ -77,11 +83,10 @@ function summarizeClusters(ids, perCore, freq, meta) {
     const f = freq.get(id);
     if (f !== undefined && (g.curMhz === null || f > g.curMhz)) g.curMhz = f;
   });
-  if (groups.size < 2) return null;
   return [...groups.values()]
     .sort((a, b) => (a.maxMhz ?? 0) - (b.maxMhz ?? 0))
-    .map((g, tier) => ({
-      tier,
+    .map((g) => ({
+      tier: g.maxMhz === null ? tiers.size : tiers.get(g.maxMhz) ?? tiers.size,
       cores: g.cores,
       busy: Math.round((g.busySum / g.cores) * 10) / 10,
       maxMhz: g.maxMhz,
@@ -89,29 +94,30 @@ function summarizeClusters(ids, perCore, freq, meta) {
     }));
 }
 
-function createCpuidleBackend() {
+/**
+ * cpuidle 后端。root 为 sysfs 的 cpu 目录，缺省为真实路径；测试时可指向一棵假树。
+ */
+export function createCpuidleBackend(root = SYS_CPU) {
   /** @type {Map<number, { states: string[], maxMhz: number|null }>} */
   const meta = new Map();
-  let online = null;
-  let onlineAt = 0;
+  /** 全部 CPU 编号（含离线），决定标题核数与簇模板。 */
+  let present = [];
+  /** 簇模板：maxMhz → tier，首次按 present 里读得到最高频率的核定一次。 */
+  let tiers = null;
+  /** 最近一次读到的在线列表；某次读失败时沿用。 */
+  let online = [];
   /** 上一次采样：{ t, key, idle: Map<id, µs> }。 */
   let prev = null;
 
-  const readOnline = async (now) => {
-    if (online && now - onlineAt < ONLINE_TTL_MS) return online;
-    const text = await readTrim(`${SYS_CPU}/online`);
-    const ids = text === null ? [] : parseCpuList(text);
-    if (ids.length) {
-      online = ids;
-      onlineAt = now;
-    }
-    return online ?? [];
+  const readList = async (file) => {
+    const text = await readTrim(`${root}/${file}`);
+    return text === null ? null : parseCpuList(text);
   };
 
   const metaOf = async (id) => {
     let m = meta.get(id);
     if (!m) {
-      const dir = `${SYS_CPU}/cpu${id}`;
+      const dir = `${root}/cpu${id}`;
       let states = [];
       try {
         states = (await readdir(`${dir}/cpuidle`)).filter((s) => /^state\d+$/.test(s)).sort();
@@ -125,12 +131,31 @@ function createCpuidleBackend() {
     return m;
   };
 
+  /** 定一次簇模板。离线核的 cpufreq 可能读不到，模板缺的频率簇在它上线时补进去（重排 tier）。 */
+  const ensureTemplate = async () => {
+    if (tiers) return;
+    const ids = (await readList('present')) ?? (await readList('online')) ?? [];
+    const freqs = new Set();
+    for (const id of ids) {
+      const m = await metaOf(id);
+      if (m.maxMhz !== null) freqs.add(m.maxMhz);
+    }
+    present = ids;
+    tiers = new Map([...freqs].sort((a, b) => a - b).map((f, i) => [f, i]));
+  };
+
+  const learnTier = (maxMhz) => {
+    if (maxMhz === null || tiers.has(maxMhz)) return;
+    const freqs = [...tiers.keys(), maxMhz].sort((a, b) => a - b);
+    tiers = new Map(freqs.map((f, i) => [f, i]));
+  };
+
   /** 该核所有空闲状态的累计时长之和（µs）；一个都读不到 → null。 */
   const idleUs = async (id, m) => {
     let sum = 0;
     let ok = false;
     for (const s of m.states) {
-      const v = Number(await readTrim(`${SYS_CPU}/cpu${id}/cpuidle/${s}/time`));
+      const v = Number(await readTrim(`${root}/cpu${id}/cpuidle/${s}/time`));
       if (Number.isFinite(v)) {
         sum += v;
         ok = true;
@@ -141,20 +166,25 @@ function createCpuidleBackend() {
 
   return {
     async read(now) {
-      const ids = await readOnline(now);
-      if (!ids.length) return { busy: null, cores: os.cpus().length || 1, clusters: null };
+      await ensureTemplate();
+      // 每次都读 online：被关掉的核计数不再增长，若沿用它上一拍的读数会被当成满载。
+      online = (await readList('online')) ?? online;
+      const ids = online;
+      if (!ids.length) return { busy: null, cores: present.length || os.cpus().length || 1, clusters: null };
       const idle = new Map();
       const freq = new Map();
       for (const id of ids) {
         const m = await metaOf(id);
+        learnTier(m.maxMhz);
         const v = m.states.length ? await idleUs(id, m) : null;
         if (v !== null) idle.set(id, v);
-        const cur = Number(await readTrim(`${SYS_CPU}/cpu${id}/cpufreq/scaling_cur_freq`));
+        const cur = Number(await readTrim(`${root}/cpu${id}/cpufreq/scaling_cur_freq`));
         if (Number.isFinite(cur) && cur > 0) freq.set(id, Math.round(cur / 1000));
       }
       const key = ids.join(',');
       let busy = null;
       let clusters = null;
+      // 在线集合（或有读数的核集合）变了：这一拍的计数不可比，不做差分。
       const comparable = prev && prev.key === key && prev.idle.size === idle.size && now > prev.t;
       if (comparable) {
         const dtUs = (now - prev.t) * 1000;
@@ -165,10 +195,10 @@ function createCpuidleBackend() {
           return { id, busy: clampPct(100 - (d / dtUs) * 100) };
         });
         busy = clampPct(100 - (sumIdle / (idle.size * dtUs)) * 100);
-        clusters = summarizeClusters(ids, perCore, freq, meta);
+        clusters = summarizeClusters(ids, perCore, freq, meta, tiers);
       }
       prev = { t: now, key, idle };
-      return { busy, cores: idle.size || ids.length, clusters };
+      return { busy, cores: present.length || ids.length, clusters };
     },
   };
 }
