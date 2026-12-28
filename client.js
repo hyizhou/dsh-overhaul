@@ -1883,6 +1883,8 @@ window.__ModuleLoader__.load({
       loadAria: '1/5/15 分钟负载',
       core: '核心',
       tempMax: '最高',
+      tempMore: '展开其余 {n} 项',
+      tempLess: '收起',
       tabLive: '实时',
       tabHistory: '历史记录',
       historyLoadError: '历史记录页加载失败',
@@ -1938,6 +1940,8 @@ window.__ModuleLoader__.load({
       loadAria: '1/5/15-minute load average',
       core: 'Core',
       tempMax: 'Max',
+      tempMore: 'Show {n} more',
+      tempLess: 'Show less',
       tabLive: 'Live',
       tabHistory: 'History',
       historyLoadError: 'Failed to load the history page',
@@ -2054,38 +2058,68 @@ window.__ModuleLoader__.load({
       return '—';
     }
 
+    /** Collapsed temperature list: at most this many rows until the user expands. */
+    const FM_TEMP_MAX = 3;
+
     /** Every sensor the host reports, one per line. The headline sensor is
      *  already in the row head; per-core readings collapse into a single
      *  min–max line so a 32-core box does not turn into 32 rows; sensors the
-     *  host already merged into a group (min + count) print as a min–max range. */
+     *  host already merged into a group (min + count) print as a min–max range.
+     *  More than FM_TEMP_MAX rows collapse behind a toggle; on devices that
+     *  report a battery temperature it stays visible while collapsed. */
     function FmTempList({ temp, t }) {
+      const [open, setOpen] = useState(false);
       const cores = [];
       const clusters = [];
       const items = [];
-      const range = (s) => `${s.min.toFixed(1)}–${s.value.toFixed(1)} °C`;
+      const range = (s) => (s.min < s.value ? `${s.min.toFixed(1)}–${s.value.toFixed(1)} °C` : fmFmtTemp(s.value));
       for (const s of temp?.sensors ?? []) {
         if (s.headline) continue;
         if (s.kind === 'cpu_core') cores.push(s);
-        else if (s.kind === 'cpu_cluster' && s.count >= 2 && Number.isFinite(s.min)) clusters.push([s.label, range(s)]);
-        else if (s.count >= 2 && Number.isFinite(s.min)) items.push([s.label, range(s)]);
-        else items.push([s.label, fmFmtTemp(s.value)]);
+        else if (s.kind === 'cpu_cluster' && s.count >= 2 && Number.isFinite(s.min)) clusters.push([s.label, range(s), s.kind]);
+        else if (s.count >= 2 && Number.isFinite(s.min)) items.push([s.label, range(s), s.kind]);
+        else items.push([s.label, fmFmtTemp(s.value), s.kind]);
       }
       const head = [];
       if (cores.length >= 3) {
         const nums = cores.map((s) => Number(/(\d+)\s*$/.exec(s.label)?.[1]));
         const vals = cores.map((s) => s.value);
         const span = nums.every(Number.isFinite) ? `${Math.min(...nums)}–${Math.max(...nums)}` : `×${cores.length}`;
-        head.push([`${t('core')} ${span}`, `${Math.round(Math.min(...vals))}–${Math.round(Math.max(...vals))} °C`]);
+        head.push([`${t('core')} ${span}`, `${Math.round(Math.min(...vals))}–${Math.round(Math.max(...vals))} °C`, 'cpu_core']);
       } else {
-        head.push(...cores.map((s) => [s.label.replace(/^core\s+/i, `${t('core')} `), fmFmtTemp(s.value)]));
+        head.push(...cores.map((s) => [s.label.replace(/^core\s+/i, `${t('core')} `), fmFmtTemp(s.value), s.kind]));
       }
-      head.push(...clusters);
-      items.unshift(...head);
+      const all = [...head, ...clusters, ...items];
+
+      // Collapsed view: the battery row plus the first rows up to FM_TEMP_MAX, in list order.
+      const battery = all.findIndex(([, , kind]) => kind === 'battery');
+      let visible = all;
+      if (all.length > FM_TEMP_MAX) {
+        let kept = 0;
+        const slots = FM_TEMP_MAX - (battery >= 0 ? 1 : 0);
+        visible = all.filter((_, i) => {
+          if (i === battery) return true;
+          if (kept < slots) {
+            kept += 1;
+            return true;
+          }
+          return false;
+        });
+      }
+      const rows = open ? all : visible;
       return h('div', { className: 'fmon-temp-list' },
-        items.map(([name, value]) =>
+        rows.map(([name, value]) =>
           h('div', { className: 'fmon-temp-item', key: name },
             h('span', { className: 'fmon-temp-name', title: name }, name),
-            h('span', { className: 'fmon-temp-val' }, value))));
+            h('span', { className: 'fmon-temp-val' }, value))),
+        all.length > visible.length
+          ? h('button', {
+              type: 'button',
+              className: 'fmon-temp-more',
+              'aria-expanded': open,
+              onClick: () => setOpen((v) => !v),
+            }, open ? t('tempLess') : t('tempMore').replace('{n}', String(all.length - visible.length)))
+          : null);
     }
 
     /** Restored position: { x, y, dock: null | 'top' }. */
@@ -3256,6 +3290,9 @@ window.__ModuleLoader__.load({
 .fmon-temp-item{display:flex;justify-content:space-between;align-items:baseline;gap:10px;min-width:0;font-size:11px;line-height:15px}
 .fmon-temp-name{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fmon-temp-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;flex:none}
+.fmon-temp-more{margin-top:2px;padding:0;border:none;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:10px;line-height:14px;cursor:pointer;text-align:left}
+.fmon-temp-more:hover{color:var(--dsw-alias-label-primary)}
+.fmon-temp-more:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;border-radius:4px}
 .fmon-empty{font-size:12px;color:var(--dsw-alias-label-tertiary);padding:12px 0;text-align:center}
 /* Mobile bottom sheet + backdrop */
 .fmon-panel-sheet{pointer-events:auto;box-sizing:border-box;position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));top:auto;width:auto;max-height:min(70dvh,560px);overflow-y:auto;border-radius:var(--dsw-radius-xl,16px);background:color-mix(in srgb, var(--dsw-alias-bg-base) 40%, transparent);border:.5px solid var(--dsw-alias-border-l2);box-shadow:var(--dsw-elevation-prominent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:31;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s ease}

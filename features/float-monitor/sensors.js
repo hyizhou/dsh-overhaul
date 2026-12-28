@@ -78,9 +78,12 @@ function hwmonSensor(chip, label, value) {
     else if (/^core \d+/i.test(l)) kind = 'cpu_core';
   } else if (/nvme|drivetemp/i.test(chip)) {
     kind = 'disk';
+  } else if (/^bat(tery|\d+)*$/i.test(chip)) {
+    kind = 'battery'; // 笔记本电池（BAT0）
   }
   let name = l;
   if (/^package/i.test(name)) name = 'Package';
+  else if (kind === 'battery' && (!name || /^temp\d*$/i.test(name))) name = 'Battery';
   else if (!name || /^(composite|edge)$/i.test(name)) {
     name = TEMP_CHIP_NAMES[chip.toLowerCase()] ?? (/^iwlwifi/.test(chip) ? 'WiFi' : chip);
   }
