@@ -26,7 +26,7 @@ const FAIL_PAUSE_MS = 10 * 60_000;
 const SPAWN_TIMEOUT_MS = 4000;
 
 const STATUSES = new Set(['CHARGING', 'DISCHARGING', 'FULL', 'NOT_CHARGING']);
-const PLUGGED = new Set(['PLUGGED_AC', 'PLUGGED_USB', 'PLUGGED_WIRELESS']);
+const PLUGGED = new Set(['PLUGGED_AC', 'PLUGGED_USB', 'PLUGGED_WIRELESS', 'UNPLUGGED']);
 
 /** termux-battery-status 的 JSON → 快照字段；没有百分比视为无效。 */
 function normalize(stdout) {
@@ -39,11 +39,14 @@ function normalize(stdout) {
   const percent = Number(raw?.percentage);
   if (!Number.isFinite(percent)) return null;
   const status = String(raw?.status ?? '').toUpperCase();
-  const temp = Number(raw?.temperature); // 单位 0.1 °C
+  // temperature 一般已是 °C（如 39.4）；旧版 Termux:API 给的是 0.1 °C 的整数（如 334），
+  // 电池不可能到 60 °C，整数达到这个量级即按十分度换算。
+  let temp = Number(raw?.temperature);
+  if (Number.isInteger(temp) && temp >= 60) temp /= 10;
   return {
     percent: Math.max(0, Math.min(100, percent)),
     status: STATUSES.has(status) ? status : 'UNKNOWN',
-    temperature: temp > -100 && temp < 300 ? Math.round(temp) / 10 : null,
+    temperature: temp > -100 && temp < 300 ? Math.round(temp * 10) / 10 : null,
     health: typeof raw?.health === 'string' && raw.health ? raw.health : null,
     plugged: PLUGGED.has(raw?.plugged) ? raw.plugged : null,
   };
