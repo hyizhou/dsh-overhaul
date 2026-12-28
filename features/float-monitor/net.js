@@ -226,24 +226,3 @@ async function netBytes(config, state) {
   }
   return r;
 }
-
-/**
- * 网卡清单（没有吞吐读数时的替代展示）：os.networkInterfaces() 的非回环接口及其地址。
- * 走 netlink，不读 /proc/net，在 Android 这类封锁了 /proc/net 的环境里仍然可用。
- * @returns {{ name: string, ips: string[] }[]}
- */
-export function netInterfaces() {
-  let map;
-  try {
-    map = os.networkInterfaces();
-  } catch {
-    return [];
-  }
-  const out = [];
-  for (const [name, list] of Object.entries(map)) {
-    if (name === 'lo' || /^dummy\d*$/.test(name)) continue;
-    const ips = (list ?? []).filter((a) => !a.internal && a.address).map((a) => a.address);
-    if (ips.length) out.push({ name, ips });
-  }
-  return out.slice(0, 6);
-}

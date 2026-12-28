@@ -10,16 +10,16 @@
  *
  * 快照字段（可选字段只在有内容时出现）：
  *   t, cpu（% | null）, cpuCores, cpuClusters?（cpuidle 后端且多簇时）, mem, swap?, disk?,
- *   net?（有吞吐时）, netIfaces?（无吞吐且 /proc/net 被封锁时）, temp?, gpu?, battery?,
+ *   net?（有吞吐时）, temp?, gpu?, battery?,
  *   load（[1, 5, 15] | null）, loadEstimated?, uptimeSec（秒 | null）, hostname, platform, arch,
- *   sources { cpu, gpu?, load?, uptime? }, unavailable { cpu?, net? }（原因码，界面据此提示）
+ *   sources { cpu, gpu?, load?, uptime? }, unavailable { cpu? }（原因码，界面据此提示）
  */
 import { readFile, statfs } from 'node:fs/promises';
 import * as os from 'node:os';
 import { createCpuSource } from './cpu.js';
 import { createGpuSource } from './gpu.js';
 import { createBatterySource } from './battery.js';
-import { netBytes, netInterfaces } from './net.js';
+import { netBytes } from './net.js';
 import { readTemps, summarizeTemps } from './sensors.js';
 import { createLoadEstimator, readLoadavg, readUptimeSec } from './procstats.js';
 
@@ -137,7 +137,7 @@ export function createSampler(config) {
     if (gpu) sources.gpu = gpu.backend;
     sources.load = loadEstimated ? 'estimated' : load === null ? 'none' : 'proc';
     sources.uptime = uptime.source === 'none' ? (uptimeSec === null ? 'none' : 'os') : uptime.source;
-    /** 原因码：cpu = 'no-source'，net = 'no-permission'。 */
+    /** 原因码：cpu = 'no-source'。 */
     const unavailable = {};
 
     if (reading.clusters) sample.cpuClusters = reading.clusters;
@@ -164,8 +164,10 @@ export function createSampler(config) {
     }
     if (config.showNetwork) {
       // Only report what really is the machine's traffic (host netns, a
-      // host /proc mount, or the user's command). Inside a bridge-networked
-      // container nothing here carries the host's traffic: emit no net at all.
+      // host /proc mount, or the user's command). Where none of them is
+      // readable — a bridge-networked container, Android hiding /proc/net —
+      // emit no net at all and the UI drops the row: a rate that only looks
+      // plausible is worse than no rate.
       if (net.scope === 'host') {
         const dt = prevNet ? (now - prevNet.t) / 1000 : 0;
         const p = prevNet?.bytes;
@@ -186,11 +188,6 @@ export function createSampler(config) {
           txKbps: rate(net.tx, p?.tx),
           interfaces: interfaces.slice(0, 6),
         };
-      } else if (net.scope === 'unknown' && net.source === 'none') {
-        // /proc/net 被系统封锁（Android 对 Termux 隐藏）：拿不到吞吐量，改列网卡与地址。
-        const ifaces = netInterfaces();
-        if (ifaces.length) sample.netIfaces = ifaces;
-        unavailable.net = 'no-permission';
       }
     }
     prevNet = { t: now, bytes: net };

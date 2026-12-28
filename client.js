@@ -1915,8 +1915,6 @@ window.__ModuleLoader__.load({
       loadEstimatedHint: '/proc/loadavg 在此环境不可用，按 CPU 忙碌核数估算',
       cpuSourceHint: '数据来自 cpuidle 空闲统计（此环境的 /proc/stat 不可用）',
       cpuUnavailableHint: '此环境没有可用的 CPU 计数器',
-      netNoThroughput: '吞吐量不可读',
-      netNoThroughputHint: '此环境封锁了 /proc/net 与网卡统计（Android / 受限容器）；有 root 时可在 Host 配置 networkCommand',
     };
     const fmEn = {
       title: 'Resource Monitor',
@@ -1972,8 +1970,6 @@ window.__ModuleLoader__.load({
       loadEstimatedHint: '/proc/loadavg is unavailable here; estimated from busy CPU cores',
       cpuSourceHint: 'From cpuidle idle statistics (/proc/stat is unavailable here)',
       cpuUnavailableHint: 'No CPU counter is readable in this environment',
-      netNoThroughput: 'Throughput unavailable',
-      netNoThroughputHint: 'This environment blocks /proc/net and NIC statistics (Android / restricted container); with root, set networkCommand on the host',
     };
 
     /** Format seconds as e.g. "3d 4h" / "2h 15m" / "45m". */
@@ -2518,22 +2514,8 @@ window.__ModuleLoader__.load({
                         .map((i) => `${i.name} ${t('netDown')} ${fmFmtKbps(i.rxKbps)} ${t('netUp')} ${fmFmtKbps(i.txKbps)}`)
                         .join(' · ') + (s.net.interfaces.length > 4 ? ` …${s.net.interfaces.length - 4}` : ''))
                   : null,
-              )
-              // No throughput (the environment hides /proc/net): list the interfaces
-              // and their addresses instead, and say why there are no rates.
-              : (s.netIfaces?.length ?? 0) > 0
-                ? h('div', { className: 'fmon-row' },
-                  h('div', { className: 'fmon-row-head' },
-                    h('span', { className: 'fmon-row-label fmon-row-label-hint', title: t('netNoThroughputHint') }, t('network')),
-                    h('span', { className: 'fmon-row-value' }, `${t('netDown')} — · ${t('netUp')} —`),
-                  ),
-                  h('div', { className: 'fmon-row-sub' },
-                    s.netIfaces.slice(0, 4)
-                      .map((i) => `${i.name} ${i.ips.find((a) => a.includes('.')) ?? i.ips[0] ?? ''}`)
-                      .join(' · ') + (s.netIfaces.length > 4 ? ` …${s.netIfaces.length - 4}` : '')),
-                  h('div', { className: 'fmon-row-sub' }, t('netNoThroughput')),
-                )
-                : null,
+            )
+              : null,
             s.gpu
               ? row(t('gpu'), fmGpuText(s.gpu, s.temp?.gpu), s.gpu.busy)
               : null,
