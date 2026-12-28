@@ -1903,6 +1903,20 @@ window.__ModuleLoader__.load({
       clearConfirm: '确定清空全部历史记录？此操作不可恢复。',
       clearYes: '清空',
       clearNo: '取消',
+      battery: '电池',
+      battCharging: '充电中',
+      battDischarging: '使用电池',
+      battFull: '已充满',
+      battNotCharging: '未充电',
+      tierLittle: '小核',
+      tierBig: '大核',
+      tierPrime: '超大核',
+      loadEstimatedLabel: '负载（估算）',
+      loadEstimatedHint: '/proc/loadavg 在此环境不可用，按 CPU 忙碌核数估算',
+      cpuSourceHint: '数据来自 cpuidle 空闲统计（此环境的 /proc/stat 不可用）',
+      cpuUnavailableHint: '此环境没有可用的 CPU 计数器',
+      netNoThroughput: '吞吐量不可读',
+      netNoThroughputHint: '此环境封锁了 /proc/net 与网卡统计（Android / 受限容器）；有 root 时可在 Host 配置 networkCommand',
     };
     const fmEn = {
       title: 'Resource Monitor',
@@ -1946,6 +1960,20 @@ window.__ModuleLoader__.load({
       clearConfirm: 'Clear all history records? This cannot be undone.',
       clearYes: 'Clear',
       clearNo: 'Cancel',
+      battery: 'Battery',
+      battCharging: 'Charging',
+      battDischarging: 'On battery',
+      battFull: 'Full',
+      battNotCharging: 'Not charging',
+      tierLittle: 'Little',
+      tierBig: 'Big',
+      tierPrime: 'Prime',
+      loadEstimatedLabel: 'Load (est.)',
+      loadEstimatedHint: '/proc/loadavg is unavailable here; estimated from busy CPU cores',
+      cpuSourceHint: 'From cpuidle idle statistics (/proc/stat is unavailable here)',
+      cpuUnavailableHint: 'No CPU counter is readable in this environment',
+      netNoThroughput: 'Throughput unavailable',
+      netNoThroughputHint: 'This environment blocks /proc/net and NIC statistics (Android / restricted container); with root, set networkCommand on the host',
     };
 
     /** Format seconds as e.g. "3d 4h" / "2h 15m" / "45m". */
@@ -1972,15 +2000,55 @@ window.__ModuleLoader__.load({
     }
 
     /** "37% · 550/750 MHz"; missing readings degrade to "—" / fewer parts.
-     *  In RC6 sleep the freq registers read 0 — meaningless, so omit that part. */
-    function fmGpuText(g) {
+     *  In RC6 sleep the freq registers read 0 — meaningless, so omit that part.
+     *  A backend without a frequency reading (kgsl) shows the model name instead;
+     *  a GPU temperature, when the host reports one, is appended. */
+    function fmGpuText(g, tempC) {
       const parts = [Number.isFinite(g.busy) ? `${Math.round(g.busy)}%` : '—'];
       const act = Number.isFinite(g.actMhz) && g.actMhz > 0 ? g.actMhz
         : Number.isFinite(g.curMhz) && g.curMhz > 0 ? g.curMhz : null;
       if (act !== null) {
         parts.push(Number.isFinite(g.maxMhz) ? `${act}/${g.maxMhz} MHz` : `${act} MHz`);
+      } else if (g.name) {
+        parts.push(g.name);
       }
+      if (Number.isFinite(tempC)) parts.push(`${tempC.toFixed(1)} °C`);
       return parts.join(' · ');
+    }
+
+    /** "78% · 充电中 · 31.2 °C"; status and temperature only when known. */
+    function fmBatteryText(b, t) {
+      const parts = [`${Math.round(b.percent)}%`];
+      const status = {
+        CHARGING: t('battCharging'),
+        DISCHARGING: t('battDischarging'),
+        FULL: t('battFull'),
+        NOT_CHARGING: t('battNotCharging'),
+      }[b.status];
+      if (status) parts.push(status);
+      if (Number.isFinite(b.temperature)) parts.push(`${b.temperature.toFixed(1)} °C`);
+      return parts.join(' · ');
+    }
+
+    /** Battery bar: calm accent while charging / full, otherwise red ≤ 15%, amber ≤ 30%. */
+    function fmBatteryColor(b) {
+      if (b.status === 'CHARGING' || b.status === 'FULL') return 'var(--dsw-alias-state-business-primary)';
+      if (b.percent <= 15) return 'var(--dsw-alias-state-error-primary)';
+      if (b.percent <= 30) return 'var(--dsw-alias-state-warning-primary, #e6a23c)';
+      return 'var(--dsw-alias-state-business-primary)';
+    }
+
+    /** big.LITTLE cluster name by frequency order (小核 / 大核 / 超大核); unknown tiers show their max clock. */
+    function fmTierName(c, t) {
+      const names = [t('tierLittle'), t('tierBig'), t('tierPrime')];
+      return names[c.tier] ?? (c.maxMhz ? `${c.maxMhz} MHz` : `#${c.tier}`);
+    }
+
+    /** "小核 ×4 19% @1.80 GHz · 大核 ×3 4% · …" — one compact line for the frequency clusters. */
+    function fmClustersText(clusters, t) {
+      return clusters
+        .map((c) => `${fmTierName(c, t)} ×${c.cores} ${Math.round(c.busy)}%${c.curMhz ? ` @${(c.curMhz / 1000).toFixed(2)} GHz` : ''}`)
+        .join(' · ');
     }
 
     /** Row-head value for the temperature block: say which reading it is. */
@@ -1992,23 +2060,31 @@ window.__ModuleLoader__.load({
 
     /** Every sensor the host reports, one per line. The headline sensor is
      *  already in the row head; per-core readings collapse into a single
-     *  min–max line so a 32-core box does not turn into 32 rows. */
+     *  min–max line so a 32-core box does not turn into 32 rows; sensors the
+     *  host already merged into a group (min + count) print as a min–max range. */
     function FmTempList({ temp, t }) {
       const cores = [];
+      const clusters = [];
       const items = [];
+      const range = (s) => `${s.min.toFixed(1)}–${s.value.toFixed(1)} °C`;
       for (const s of temp?.sensors ?? []) {
         if (s.headline) continue;
         if (s.kind === 'cpu_core') cores.push(s);
+        else if (s.kind === 'cpu_cluster' && s.count >= 2 && Number.isFinite(s.min)) clusters.push([s.label, range(s)]);
+        else if (s.count >= 2 && Number.isFinite(s.min)) items.push([s.label, range(s)]);
         else items.push([s.label, fmFmtTemp(s.value)]);
       }
+      const head = [];
       if (cores.length >= 3) {
         const nums = cores.map((s) => Number(/(\d+)\s*$/.exec(s.label)?.[1]));
         const vals = cores.map((s) => s.value);
         const span = nums.every(Number.isFinite) ? `${Math.min(...nums)}–${Math.max(...nums)}` : `×${cores.length}`;
-        items.unshift([`${t('core')} ${span}`, `${Math.round(Math.min(...vals))}–${Math.round(Math.max(...vals))} °C`]);
+        head.push([`${t('core')} ${span}`, `${Math.round(Math.min(...vals))}–${Math.round(Math.max(...vals))} °C`]);
       } else {
-        items.unshift(...cores.map((s) => [s.label.replace(/^core\s+/i, `${t('core')} `), fmFmtTemp(s.value)]));
+        head.push(...cores.map((s) => [s.label.replace(/^core\s+/i, `${t('core')} `), fmFmtTemp(s.value)]));
       }
+      head.push(...clusters);
+      items.unshift(...head);
       return h('div', { className: 'fmon-temp-list' },
         items.map(([name, value]) =>
           h('div', { className: 'fmon-temp-item', key: name },
@@ -2358,9 +2434,12 @@ window.__ModuleLoader__.load({
      *  head with 「实时 / 历史记录」tabs, then the active tab's body. */
     function FmPanelBody({ sample, history, t, mobile, stale, onCollapse, drag, tab, onTab }) {
       const s = sample;
-      const row = (label, value, pct) => h('div', { className: 'fmon-row' },
+      // opts.hint: dotted-underline label with a tooltip (data source / why a
+      // reading is unavailable); opts.color overrides the bar colour;
+      // opts.sub: a small line under the bar (clusters, interfaces …).
+      const row = (label, value, pct, opts) => h('div', { className: 'fmon-row' },
         h('div', { className: 'fmon-row-head' },
-          h('span', { className: 'fmon-row-label' }, label),
+          h('span', { className: `fmon-row-label${opts?.hint ? ' fmon-row-label-hint' : ''}`, title: opts?.hint }, label),
           h('span', { className: 'fmon-row-value' }, value),
         ),
         pct === undefined || pct === null || !Number.isFinite(pct)
@@ -2368,9 +2447,13 @@ window.__ModuleLoader__.load({
           : h('span', { className: 'fmon-row-bar' },
             h('span', {
               className: 'fmon-row-bar-fill',
-              style: { width: `${Math.max(0, Math.min(100, pct))}%`, background: fmBarColor(pct) },
+              style: { width: `${Math.max(0, Math.min(100, pct))}%`, background: opts?.color ?? fmBarColor(pct) },
             })),
+        opts?.sub ?? null,
       );
+      const cpuHint = s && (s.unavailable?.cpu
+        ? t('cpuUnavailableHint')
+        : s.sources?.cpu === 'cpuidle' ? t('cpuSourceHint') : undefined);
       return h('div', { className: 'fmon-panel-inner' },
         h('div', { className: 'fmon-panel-head', ...(mobile ? {} : drag) },
           h('span', { className: 'fmon-panel-title' }, t('title')),
@@ -2401,10 +2484,23 @@ window.__ModuleLoader__.load({
         h('div', { className: 'fmon-spark' }, h(FmSparkline, { history })),
         s
           ? h('div', { className: 'fmon-rows' },
-            row(t('cpu'), `${Math.round(s.cpu ?? 0)}% · ${s.cpuCores ?? '—'} ${t('cores')}`, s.cpu),
+            row(t('cpu'),
+              `${s.cpu === null || s.cpu === undefined ? '—' : `${Math.round(s.cpu)}%`} · ${s.cpuCores ?? '—'} ${t('cores')}`,
+              s.cpu,
+              {
+                hint: cpuHint,
+                // Frequency clusters (big.LITTLE, from the cpuidle backend): one compact line.
+                sub: (s.cpuClusters?.length ?? 0) >= 2
+                  ? h('div', { className: 'fmon-row-sub' }, fmClustersText(s.cpuClusters, t))
+                  : null,
+              }),
             row(t('memory'), `${s.mem?.fmtUsed} / ${s.mem?.fmtTotal}`, s.mem?.percent),
             s.swap ? row(t('swap'), `${s.swap.fmtUsed} / ${s.swap.fmtTotal}`, s.swap.percent) : null,
             s.disk ? row(t('disk'), `${s.disk.fmtUsed} / ${s.disk.fmtTotal}`, s.disk.percent) : null,
+            // Battery: only when the host has a source (Termux:API on Android phones).
+            s.battery
+              ? row(t('battery'), fmBatteryText(s.battery, t), s.battery.percent, { color: fmBatteryColor(s.battery) })
+              : null,
             s.net
               ? h('div', { className: 'fmon-row' },
                 h('div', { className: 'fmon-row-head' },
@@ -2423,9 +2519,23 @@ window.__ModuleLoader__.load({
                         .join(' · ') + (s.net.interfaces.length > 4 ? ` …${s.net.interfaces.length - 4}` : ''))
                   : null,
               )
-              : null,
+              // No throughput (the environment hides /proc/net): list the interfaces
+              // and their addresses instead, and say why there are no rates.
+              : (s.netIfaces?.length ?? 0) > 0
+                ? h('div', { className: 'fmon-row' },
+                  h('div', { className: 'fmon-row-head' },
+                    h('span', { className: 'fmon-row-label fmon-row-label-hint', title: t('netNoThroughputHint') }, t('network')),
+                    h('span', { className: 'fmon-row-value' }, `${t('netDown')} — · ${t('netUp')} —`),
+                  ),
+                  h('div', { className: 'fmon-row-sub' },
+                    s.netIfaces.slice(0, 4)
+                      .map((i) => `${i.name} ${i.ips.find((a) => a.includes('.')) ?? i.ips[0] ?? ''}`)
+                      .join(' · ') + (s.netIfaces.length > 4 ? ` …${s.netIfaces.length - 4}` : '')),
+                  h('div', { className: 'fmon-row-sub' }, t('netNoThroughput')),
+                )
+                : null,
             s.gpu
-              ? row(t('gpu'), fmGpuText(s.gpu), s.gpu.busy)
+              ? row(t('gpu'), fmGpuText(s.gpu, s.temp?.gpu), s.gpu.busy)
               : null,
             // Status block: plain readings without bars. Temperature belongs
             // with the other live readouts (right after network), not between
@@ -2440,8 +2550,11 @@ window.__ModuleLoader__.load({
                 )
               : null,
             h('div', { className: 'fmon-row fmon-row-inline' },
-              h('span', { className: 'fmon-row-label' }, t('load')),
-              h('span', { className: 'fmon-row-value', title: t('loadAria') },
+              h('span', {
+                className: `fmon-row-label${s.loadEstimated ? ' fmon-row-label-hint' : ''}`,
+                title: s.loadEstimated ? t('loadEstimatedHint') : t('loadAria'),
+              }, s.loadEstimated ? t('loadEstimatedLabel') : t('load')),
+              h('span', { className: 'fmon-row-value' },
                 (s.load ?? []).map((v) => (Number.isFinite(v) ? v.toFixed(2) : '—')).join(' / ') || '—'),
             ),
             h('div', { className: 'fmon-row fmon-row-inline' },
@@ -3156,6 +3269,7 @@ window.__ModuleLoader__.load({
 .fmon-row-inline{flex-direction:row;align-items:baseline;justify-content:space-between}
 .fmon-row-host{white-space:normal;word-break:break-word;text-align:right}
 .fmon-row-sub{font-size:10px;line-height:14px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fmon-row-label-hint{cursor:help;text-decoration:underline dotted;text-underline-offset:2px}
 .fmon-temp-list{display:flex;flex-direction:column;gap:1px;padding-left:2px}
 .fmon-temp-item{display:flex;justify-content:space-between;align-items:baseline;gap:10px;min-width:0;font-size:11px;line-height:15px}
 .fmon-temp-name{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

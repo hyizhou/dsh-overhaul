@@ -3,9 +3,13 @@
  * 由 sampler.js 调用；只负责「读数」。
  */
 import { access, readFile, readdir } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import * as os from 'node:os';
 
 export { netBytes };
+
+const execFileAsync = promisify(execFile);
 
 // ── 网络 ────────────────────────────────────────────────────────────────
 //
@@ -17,9 +21,11 @@ export { netBytes };
 // 应对：
 //   1. 若容器内挂了宿主机 /proc 的只读副本（hostProcPath，或默认探测
 //      /host/proc、/hostproc），就从那里读宿主机网口计数；
-//   2. 读不到就干脆不输出 net——一个看似合理、实则只是容器自身几十 KB/s
+//   2. 两处都被封锁（Android 对 Termux 隐藏 /proc/net）时，若用户配置了
+//      networkCommand，就用它的输出（须为 /proc/net/dev 格式，如 `su -c cat /proc/net/dev`）；
+//   3. 读不到就干脆不输出 net——一个看似合理、实则只是容器自身几十 KB/s
 //      的数字，比没有数字更误导；
-//   3. 汇总时剔除 lo，并在有物理网卡时只累加物理网卡：docker0 / veth / br- /
+//   4. 汇总时剔除 lo，并在有物理网卡时只累加物理网卡：docker0 / veth / br- /
 //      bond / tun 这类虚拟设备上的流量是物理网口流量的「影子」，一起加会翻倍。
 
 /** Well-known read-only mounts of the host's /proc inside a container. */
@@ -174,9 +180,23 @@ async function netBytes(config, state) {
       text = await readFile('/proc/net/dev', 'utf-8');
       source = 'proc';
     } catch {
-      return empty('unknown', 'none');
+      text = null;
     }
   }
+  // 最后手段：用户配置的命令。失败后一分钟内不再重试，避免每个采样周期都起一个进程。
+  if (text === null && config.networkCommand && Date.now() >= (state.cmdRetryAt ?? 0)) {
+    try {
+      const { stdout } = await execFileAsync('/bin/sh', ['-c', config.networkCommand], {
+        timeout: 3000,
+        maxBuffer: 256 * 1024,
+      });
+      text = stdout;
+      source = 'command';
+    } catch {
+      state.cmdRetryAt = Date.now() + 60_000;
+    }
+  }
+  if (text === null) return empty('unknown', 'none');
 
   const all = parseNetDev(text);
   if (all.size === 0) return empty('unknown', source);
@@ -197,11 +217,33 @@ async function netBytes(config, state) {
     r.rx += c.rx;
     r.tx += c.tx;
   }
-  if (source !== 'host-proc') {
+  // host-proc 与用户命令读到的都是宿主机视角；只有本容器 /proc 才需要判定命名空间。
+  if (source !== 'host-proc' && source !== 'command') {
     if (state.scope === undefined) {
       state.scope = (await inContainer()) && (await netnsRestricted()) ? 'container' : 'host';
     }
     r.scope = state.scope;
   }
   return r;
+}
+
+/**
+ * 网卡清单（没有吞吐读数时的替代展示）：os.networkInterfaces() 的非回环接口及其地址。
+ * 走 netlink，不读 /proc/net，在 Android 这类封锁了 /proc/net 的环境里仍然可用。
+ * @returns {{ name: string, ips: string[] }[]}
+ */
+export function netInterfaces() {
+  let map;
+  try {
+    map = os.networkInterfaces();
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const [name, list] of Object.entries(map)) {
+    if (name === 'lo' || /^dummy\d*$/.test(name)) continue;
+    const ips = (list ?? []).filter((a) => !a.internal && a.address).map((a) => a.address);
+    if (ips.length) out.push({ name, ips });
+  }
+  return out.slice(0, 6);
 }

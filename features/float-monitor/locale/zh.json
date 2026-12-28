@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "浮窗资源监控",
-    "description": "半透明胶囊浮窗，实时展示 DSH 所在机器的系统资源（CPU、内存、Swap、磁盘、GPU、网络、负载、温度），可拖动、点击展开，适配移动端。展开后列出全部温度传感器，并可切到「历史记录」页，以折线图回看过去 1 小时至 7 天的资源走势（Host 按分钟归档到 storageDomain，保留天数可配）。Docker 内默认不显示网速，挂载宿主机 /proc 到 /host/proc 后显示整机网口。"
+    "description": "半透明胶囊浮窗，实时展示 DSH 所在机器的系统资源（CPU、内存、Swap、磁盘、GPU、网络、负载、温度、电量），可拖动、点击展开，适配移动端。读数按环境自动选择来源：普通 Linux 读 /proc 与 sysfs；/proc 被封锁或伪造的环境（Android Termux / PRoot）改读 cpuidle 空闲统计，GPU 同时支持 Intel 核显（i915）与高通 Adreno（kgsl），拿不到的指标明确标注原因而不是显示假值。展开后列出全部温度传感器（高通平台按簇折叠），可切到「历史记录」页以折线图回看过去 1 小时至 7 天走势（Host 按分钟归档到 storageDomain，保留天数可配）。电量需要安装 Termux:API，未安装自动不显示。Docker 内默认不显示网速，挂载宿主机 /proc 到 /host/proc 后显示整机网口。"
   }
 }

@@ -22,8 +22,13 @@
         showNetwork: true
         showTemperature: true
         showGpu: true
+        # 显示电量（需 Termux 的 termux-battery-status；命令不存在时自动不显示）
+        showBattery: true
         # 容器内宿主机 /proc 的只读挂载点；留空自动探测 /host/proc、/hostproc
         hostProcPath: ''
+        # /proc/net 被封锁时提供网口计数的命令，输出须为 /proc/net/dev 格式
+        # （如 su -c cat /proc/net/dev）；留空不使用
+        networkCommand: ''
         # 把读数按分钟聚合后落盘，供浮窗「历史记录」页画图（存 storageDomain）
         recordHistory: true
         # 历史记录保留天数（1–90），超期自动删除

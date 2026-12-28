@@ -1,30 +1,29 @@
 /**
- * Float Monitor —— 采样器：读取 DSH Host 所在机器的系统资源。
+ * Float Monitor —— 采样编排：把各读数来源拼成一个快照。
  *
- * CPU / 内存 / 负载来自 os，swap 与磁盘来自 /proc 与 statfs；网络见 net.js，GPU（i915）/ 温度见 sensors.js。
- * 这里只负责「读数」，不负责采样节奏、历史落盘与 HTTP 路由（见 host.js / history-store.js）。
+ * CPU（cpu.js）、GPU（gpu.js）、温度（sensors.js）、网络（net.js）、电量（battery.js）、
+ * load / uptime（procstats.js）各自按后端自动选择；这里只负责拼装快照、标注来源与
+ * 不可用原因。采样节奏、历史落盘与 HTTP 路由见 host.js / history-store.js。
  *
- * createSampler(config) → { sampleOnce(): Promise<{ sample, cpuTimes, netBytes, rc6Ms }> }
- *   sample 即路由下发给 Client 的快照；其余字段是下一次采样做差分要用的原始计数。
+ * createSampler(config) → { sampleOnce(): Promise<{ sample }> }
+ *   同步返回；来源探测在首次采样前完成。
+ *
+ * 快照字段（可选字段只在有内容时出现）：
+ *   t, cpu（% | null）, cpuCores, cpuClusters?（cpuidle 后端且多簇时）, mem, swap?, disk?,
+ *   net?（有吞吐时）, netIfaces?（无吞吐且 /proc/net 被封锁时）, temp?, gpu?, battery?,
+ *   load（[1, 5, 15] | null）, loadEstimated?, uptimeSec（秒 | null）, hostname, platform, arch,
+ *   sources { cpu, gpu?, load?, uptime? }, unavailable { cpu?, net? }（原因码，界面据此提示）
  */
 import { readFile, statfs } from 'node:fs/promises';
 import * as os from 'node:os';
-import { netBytes } from './net.js';
-import { probeI915, readTemps, summarizeTemps, readTrim } from './sensors.js';
+import { createCpuSource } from './cpu.js';
+import { createGpuSource } from './gpu.js';
+import { createBatterySource } from './battery.js';
+import { netBytes, netInterfaces } from './net.js';
+import { readTemps, summarizeTemps } from './sensors.js';
+import { createLoadEstimator, readLoadavg, readUptimeSec } from './procstats.js';
 
 export { fmtBytes };
-/** Sum the busy/idle CPU times across every core. */
-function cpuTimes() {
-  let idle = 0;
-  let total = 0;
-  for (const c of os.cpus()) {
-    const t = c.times;
-    const sum = t.user + t.nice + t.sys + t.irq + t.idle;
-    idle += t.idle;
-    total += sum;
-  }
-  return { idle, total };
-}
 
 /** Bytes → human-readable string, e.g. 12.3 GB. */
 function fmtBytes(n) {
@@ -70,29 +69,44 @@ async function readSwap() {
   };
 }
 
+/** os.loadavg / os.uptime 只在非 Linux 平台作兜底：Linux 上它们读的正是可能被伪造的 /proc 文件。 */
+const fallbackLoad = () => (os.platform() === 'linux' ? null : [...(os.loadavg?.() ?? [])].slice(0, 3));
+const fallbackUptime = () => (os.platform() === 'linux' ? null : os.uptime());
+
 /**
  * 建一个采样器。config 为本行 Config 校验后的配置
- * （showSwap / showDisk / showNetwork / showTemperature / showGpu / hostProcPath）。
+ * （showSwap / showDisk / showNetwork / showTemperature / showGpu / showBattery / hostProcPath / networkCommand）。
  */
 export function createSampler(config) {
-  let prev = null;
+  const cpu = createCpuSource();
+  const gpu = config.showGpu ? createGpuSource() : null;
+  const battery = config.showBattery ? createBatterySource() : null;
+  const loadEstimator = createLoadEstimator();
   /** Cached network facts (host /proc mount, container scope). */
   const netState = {};
-  /** Cached GPU sysfs path. */
-  const gpuState = { probed: false, card: null };
+  let prevNet = null;
 
   /** One full sample of host resources. */
   const sampleOnce = async () => {
     const now = Date.now();
-    let rc6Ms = null;
-    const cpus = os.cpus().length;
-    const c = cpuTimes();
-    let cpu = null;
-    if (prev?.cpuTimes) {
-      const dTotal = c.total - prev.cpuTimes.total;
-      const dIdle = c.idle - prev.cpuTimes.idle;
-      if (dTotal > 0) cpu = Math.max(0, Math.min(100, (1 - dIdle / dTotal) * 100));
+    // 电量读取是异步的 binder 调用，发起后不等它，读上一次的缓存。
+    if (battery) void battery.poll(now);
+    const reading = await cpu.read(now);
+
+    // load：真 /proc/loadavg 优先；不可信时有 CPU 读数就按忙碌核数估算，否则非 Linux 退回 os。
+    let load = await readLoadavg();
+    let loadEstimated = false;
+    if (load === null) {
+      if (Number.isFinite(reading.busy) && reading.cores > 0) {
+        load = loadEstimator.update(reading.busy / 100, reading.cores, now);
+        loadEstimated = true;
+      } else {
+        load = fallbackLoad();
+      }
     }
+    const uptime = await readUptimeSec();
+    const uptimeSec = uptime.sec === null ? fallbackUptime() : Math.round(uptime.sec);
+
     const totalMem = os.totalmem();
     const freeMem = os.freemem();
     const usedMem = Math.max(0, totalMem - freeMem);
@@ -106,18 +120,31 @@ export function createSampler(config) {
     };
     const swap = config.showSwap ? await readSwap() : null;
     const net = await netBytes(config, netState);
+
     const sample = {
       t: now,
-      cpu,
-      cpuCores: cpus,
+      cpu: reading.busy,
+      cpuCores: reading.cores,
       mem,
       swap,
-      load: [...(os.loadavg?.() ?? [])].slice(0, 3),
-      uptimeSec: Math.round(os.uptime()),
+      load,
+      uptimeSec,
       hostname: os.hostname(),
       platform: `${os.platform()} ${os.release()}`,
       arch: os.arch(),
     };
+    const sources = { cpu: cpu.backend };
+    if (gpu) sources.gpu = gpu.backend;
+    sources.load = loadEstimated ? 'estimated' : load === null ? 'none' : 'proc';
+    sources.uptime = uptime.source === 'none' ? (uptimeSec === null ? 'none' : 'os') : uptime.source;
+    /** 原因码：cpu = 'no-source'，net = 'no-permission'。 */
+    const unavailable = {};
+
+    if (reading.clusters) sample.cpuClusters = reading.clusters;
+    if (loadEstimated) sample.loadEstimated = true;
+    // Linux 上连 os.cpus() 都给不出变化，说明没有任何可用的 CPU 计数器（非 Linux 平台的 os 后端是正常的）。
+    if (reading.busy === null && cpu.backend === 'os' && os.platform() === 'linux') unavailable.cpu = 'no-source';
+
     if (config.showDisk) {
       try {
         const s = await statfs('/');
@@ -136,12 +163,12 @@ export function createSampler(config) {
       }
     }
     if (config.showNetwork) {
-      // Only report what really is the machine's traffic (host netns, or a
-      // host /proc mount). Inside a bridge-networked container nothing here
-      // carries the host's traffic: emit no net at all, the UI drops the row.
+      // Only report what really is the machine's traffic (host netns, a
+      // host /proc mount, or the user's command). Inside a bridge-networked
+      // container nothing here carries the host's traffic: emit no net at all.
       if (net.scope === 'host') {
-        const dt = prev ? (now - prev.sample.t) / 1000 : 0;
-        const p = prev?.netBytes;
+        const dt = prevNet ? (now - prevNet.t) / 1000 : 0;
+        const p = prevNet?.bytes;
         // If the counted interface set changed since last time the counter delta
         // is meaningless (the sum jumps whenever a NIC appears or vanishes):
         // report "—" for this one sample instead of a spike.
@@ -159,34 +186,31 @@ export function createSampler(config) {
           txKbps: rate(net.tx, p?.tx),
           interfaces: interfaces.slice(0, 6),
         };
+      } else if (net.scope === 'unknown' && net.source === 'none') {
+        // /proc/net 被系统封锁（Android 对 Termux 隐藏）：拿不到吞吐量，改列网卡与地址。
+        const ifaces = netInterfaces();
+        if (ifaces.length) sample.netIfaces = ifaces;
+        unavailable.net = 'no-permission';
       }
     }
+    prevNet = { t: now, bytes: net };
+
     if (config.showTemperature) {
       const temps = await readTemps();
       sample.temp = temps.length ? summarizeTemps(temps) : null;
     }
-    if (config.showGpu) {
-      const gt = await probeI915(gpuState);
-      const rc6 = gt ? Number(await readTrim(`${gt}/rc6_residency_ms`)) : NaN;
-      if (gt && Number.isFinite(rc6)) {
-        const dRc6 = Number.isFinite(prev?.rc6Ms) ? rc6 - prev.rc6Ms : null;
-        const dt = prev ? (now - prev.sample.t) / 1000 : 0;
-        const busy = dRc6 !== null && dt > 0 ? Math.max(0, Math.min(100, (1 - dRc6 / (dt * 1000)) * 100)) : null;
-        const cur = Number(await readTrim(`${gt}/rps_cur_freq_mhz`));
-        const max = Number(await readTrim(`${gt}/rps_max_freq_mhz`));
-        const act = Number(await readTrim(`${gt}/rps_act_freq_mhz`));
-        sample.gpu = {
-          busy,
-          curMhz: Number.isFinite(cur) ? Math.round(cur) : null,
-          maxMhz: Number.isFinite(max) ? Math.round(max) : null,
-          actMhz: Number.isFinite(act) ? Math.round(act) : null,
-        };
-        rc6Ms = rc6;
-      }
+    if (gpu) {
+      const g = await gpu.read(now);
+      if (g) sample.gpu = g;
     }
-    const next = { sample, cpuTimes: c, netBytes: net, rc6Ms };
-    prev = next;
-    return next;
+    if (battery) {
+      const b = battery.get();
+      if (b) sample.battery = b;
+    }
+
+    sample.sources = sources;
+    if (Object.keys(unavailable).length) sample.unavailable = unavailable;
+    return { sample };
   };
 
   return { sampleOnce };

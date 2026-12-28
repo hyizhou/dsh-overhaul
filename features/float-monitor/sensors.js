@@ -1,54 +1,27 @@
 /**
- * Float Monitor —— 传感器读数：Intel 核显（i915）占用与频率、hwmon / thermal_zone 温度。
- * 由 sampler.js 调用；只负责「读数」。
+ * Float Monitor —— 温度读数：hwmon / thermal_zone 与展示归类。
+ * 由 sampler.js 调用；只负责「读数」与「归类」。
+ *
+ * 有 hwmon（x86 服务器、多数 PC）读 /sys/class/hwmon：芯片名与 label 直接可用，
+ * coretemp / k10temp / zenpower 的 Package / Tctl 作 CPU 标题、各核心合成一行区间。
+ * 没有 hwmon（Android / 多数 ARM 设备）退回 /sys/class/thermal/thermal_zone*，那里的
+ * type 是内核区名（高通：cpu-0-0、cpuss-0、gpuss-0、battery…），按 ZONE_RULES 归类：
+ * CPU 各簇的多个测点合成一行区间、同前缀的一组（cpuss / gpuss / mdmss…）合成一行；
+ * 明显不是温度的区（vbat 是毫伏、ibat-lvl 是电流档位）直接丢弃。
+ *
+ * readTemps()        → [{ label, value, kind, group?, groupLabel? }]
+ * summarizeTemps(x)  → { cpu, gpu, disk, max, sensors: [{ label, value, kind, min?, count?, headline }] }
  */
-import { access, readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import * as os from 'node:os';
 
-export { probeI915, readTemps, summarizeTemps, readTrim };
-
-// ── GPU（i915）──────────────────────────────────────────────────────────
-//
-// Intel 核显（i915 驱动）在 /sys/class/drm/cardN/gt/gtN/ 下暴露全局读数：
-//   rc6_residency_ms   GPU RC6 休眠驻留时长——「占用率 = 1 − Δ休眠/Δ墙钟」
-//                      是推算值：重负载和空闲两端基本准，轻负载因休眠切换
-//                      开销偏高；这是本部署（无 debugfs、PID 隔离使 fdinfo
-//                      只见容器进程）里唯一可得的整机占用信号。
-//   rps_cur/act_freq_mhz  当前请求/实际频率——寄存器直接读数，无推算。
-// 只支持 i915；amdgpu（gpu_busy_percent）与 NVIDIA 另是接口，未实现。
-
-/** Find the first i915 card's first GT once; GPUs do not hot-plug here. */
-async function probeI915(state) {
-  if (state.probed) return state.card;
-  state.probed = true;
-  if (os.platform() !== 'linux') return null;
-  try {
-    for (const card of (await readdir('/sys/class/drm')).filter((c) => /^card\d+$/.test(c)).sort()) {
-      let gts = [];
-      try {
-        gts = (await readdir(`/sys/class/drm/${card}/gt`)).filter((g) => /^gt\d+$/.test(g)).sort();
-      } catch {
-        continue; // not an i915 card (no gt/), e.g. amdgpu or simpledrm
-      }
-      for (const g of gts) {
-        const gt = `/sys/class/drm/${card}/gt/${g}`;
-        if (Number.isFinite(Number(await readTrim(`${gt}/rc6_residency_ms`)))) {
-          state.card = gt;
-          return gt;
-        }
-      }
-    }
-  } catch {
-    /* no /sys/class/drm */
-  }
-  return null;
-}
+export { readTemps, summarizeTemps };
 
 /** 传感器合理性窗口（°C）：0 读数多来自未启用的输入，一并丢弃。 */
 const TEMP_MIN = -20;
 const TEMP_MAX = 200;
 
-/** 常见芯片名 → 紧凑展示名（读数无 label 时兜底）。 */
+/** 常见 hwmon 芯片名 → 紧凑展示名（读数无 label 时兜底）。 */
 const TEMP_CHIP_NAMES = {
   coretemp: 'CPU',
   k10temp: 'CPU',
@@ -59,6 +32,34 @@ const TEMP_CHIP_NAMES = {
   acpitz: 'ACPI',
 };
 
+/** 作 CPU 标题候选的类别：封装 / 子系统 / 各簇 / 各核心。 */
+const CPU_KINDS = new Set(['cpu', 'cpu_core', 'cpu_cluster']);
+
+/**
+ * thermal_zone 区名规则（按序匹配，首条命中生效）。
+ *   kind       归类；null = 其它
+ *   label      展示名；省略则用区名（下划线换空格）
+ *   group      同组测点合成一行区间（≥ 2 个才合并）；groupLabel 为合并后的展示名
+ */
+const ZONE_RULES = [
+  // 高通：CPU 簇 N 的第 M 个测温点 → 每簇合成一行 "CPU0 / CPU1"
+  { re: /^cpu-(\d+)-\d+$/, kind: 'cpu_cluster', group: (m) => `cpu-${m[1]}`, groupLabel: (m) => `CPU${m[1]}` },
+  { re: /^cpuss(-\d+)?$/, kind: 'cpu', group: 'cpuss', groupLabel: 'CPU subsystem' },
+  { re: /^gpuss(-\d+)?$/, kind: 'gpu', label: 'GPU', group: 'gpuss', groupLabel: 'GPU' },
+  { re: /^gpu-?\d*$/, kind: 'gpu', label: 'GPU' },
+  { re: /^ddr$/, kind: 'mem', label: 'Memory' },
+  { re: /^battery$/, kind: 'battery', label: 'Battery' },
+  { re: /^mdmss(-\d+)?$/, group: 'mdmss', groupLabel: 'Modem' },
+  { re: /^aoss(-\d+)?$/, group: 'aoss', groupLabel: 'AOSS' },
+  { re: /^nspss(-\d+)?$/, group: 'nspss', groupLabel: 'NSP' },
+  { re: /^video$/, label: 'Video' },
+];
+
+/** 名字明显不是温度的 thermal_zone（电压毫伏、电流档位、裁剪值）。 */
+const NOT_TEMPERATURE = /^(vbat|.*ibat.*|.*-lvl\d+|socd|isense_trim)$/i;
+
+const round1 = (v) => Math.round(v * 10) / 10;
+
 /** Read a sysfs file and trim it; missing files yield null. */
 async function readTrim(path) {
   try {
@@ -68,8 +69,8 @@ async function readTrim(path) {
   }
 }
 
-/** Normalize one hwmon/thermal reading into a compact sensor record. */
-function tempSensor(chip, label, value) {
+/** Normalize one hwmon reading into a compact sensor record. */
+function hwmonSensor(chip, label, value) {
   const l = (label ?? '').trim();
   let kind = null;
   if (/coretemp|k10temp|zenpower/i.test(chip)) {
@@ -83,13 +84,28 @@ function tempSensor(chip, label, value) {
   else if (!name || /^(composite|edge)$/i.test(name)) {
     name = TEMP_CHIP_NAMES[chip.toLowerCase()] ?? (/^iwlwifi/.test(chip) ? 'WiFi' : chip);
   }
-  return { label: name, value: Math.round(value * 10) / 10, kind };
+  return { label: name, value: round1(value), kind };
+}
+
+/** Normalize one thermal_zone reading via ZONE_RULES. */
+function zoneSensor(type, value) {
+  for (const rule of ZONE_RULES) {
+    const m = rule.re.exec(type);
+    if (!m) continue;
+    const s = { label: rule.label ?? type.replace(/_/g, ' '), value: round1(value), kind: rule.kind ?? null };
+    if (rule.group) {
+      s.group = typeof rule.group === 'function' ? rule.group(m) : rule.group;
+      s.groupLabel = typeof rule.groupLabel === 'function' ? rule.groupLabel(m) : rule.groupLabel ?? s.label;
+    }
+    return s;
+  }
+  return { label: type.replace(/_/g, ' '), value: round1(value), kind: null };
 }
 
 /**
  * Read every temperature sensor (°C) from Linux hwmon, falling back to
- * thermal_zone when no hwmon is exposed (e.g. some containers). Returns
- * [] on non-Linux or when nothing readable exists.
+ * thermal_zone when no hwmon is exposed (e.g. some containers, Android).
+ * Returns [] on non-Linux or when nothing readable exists.
  */
 async function readTemps() {
   if (os.platform() !== 'linux') return [];
@@ -114,7 +130,7 @@ async function readTemps() {
       if (!m) continue;
       const value = Number((await readTrim(`${base}/${f}`)) ?? NaN) / 1000;
       if (!Number.isFinite(value) || value <= 0 || value < TEMP_MIN || value > TEMP_MAX) continue;
-      sensors.push(tempSensor(chip, await readTrim(`${base}/temp${m[1]}_label`), value));
+      sensors.push(hwmonSensor(chip, await readTrim(`${base}/temp${m[1]}_label`), value));
     }
   }
   if (!sensors.length) {
@@ -127,35 +143,63 @@ async function readTemps() {
     for (const z of zones) {
       if (!/^thermal_zone\d+$/.test(z)) continue;
       const base = `/sys/class/thermal/${z}`;
-      const chip = (await readTrim(`${base}/type`)) ?? z;
+      const type = (await readTrim(`${base}/type`)) ?? z;
+      if (NOT_TEMPERATURE.test(type)) continue;
       const value = Number((await readTrim(`${base}/temp`)) ?? NaN) / 1000;
       if (!Number.isFinite(value) || value <= 0 || value < TEMP_MIN || value > TEMP_MAX) continue;
-      sensors.push(tempSensor(chip, '', value));
+      sensors.push(zoneSensor(type, value));
     }
   }
   return sensors;
 }
 
-/** Headline CPU/disk readings plus the full sensor list, per-core included,
- *  ordered CPU → cores → disks → everything else. The sensor the headline
- *  comes from is flagged so the UI need not print it twice. */
+/**
+ * Headline CPU / GPU / disk readings plus the sensor list for display.
+ * Sensors sharing a group (≥ 2) collapse into one min–max line; the sensor the
+ * CPU headline comes from is flagged so the UI need not print it twice.
+ * Order: CPU headline → other CPU → GPU → disks → everything else.
+ */
 function summarizeTemps(sensors) {
-  const hottest = (kind) => {
+  const groups = new Map();
+  const singles = [];
+  for (const s of sensors) {
+    if (!s.group) {
+      singles.push(s);
+      continue;
+    }
+    let g = groups.get(s.group);
+    if (!g) {
+      g = { label: s.groupLabel ?? s.label, kind: s.kind, value: s.value, min: s.value, count: 0 };
+      groups.set(s.group, g);
+    }
+    g.count += 1;
+    g.value = Math.max(g.value, s.value);
+    g.min = Math.min(g.min, s.value);
+  }
+  const list = [];
+  for (const g of groups.values()) {
+    list.push(g.count >= 2 ? g : { label: g.label, kind: g.kind, value: g.value });
+  }
+  list.push(...singles);
+
+  const hottest = (kinds) => {
     let pick = null;
-    for (const s of sensors) if (s.kind === kind && (!pick || s.value > pick.value)) pick = s;
+    for (const s of list) if (kinds.has(s.kind) && (!pick || s.value > pick.value)) pick = s;
     return pick;
   };
-  const cpu = hottest('cpu') ?? hottest('cpu_core');
-  const disk = hottest('disk');
-  const rank = (s) => (s === cpu ? 0 : s.kind === 'cpu_core' ? 1 : s.kind === 'disk' ? 2 : 3);
+  const cpu = hottest(CPU_KINDS);
+  const gpu = hottest(new Set(['gpu']));
+  const disk = hottest(new Set(['disk']));
+  const rank = (s) =>
+    s === cpu ? 0 : CPU_KINDS.has(s.kind) ? 1 : s.kind === 'gpu' ? 2 : s.kind === 'disk' ? 3 : 4;
   return {
     cpu: cpu?.value ?? null,
+    gpu: gpu?.value ?? null,
     disk: disk?.value ?? null,
-    max: Math.max(...sensors.map((s) => s.value)),
-    sensors: [...sensors]
+    max: list.length ? Math.max(...list.map((s) => s.value)) : null,
+    sensors: [...list]
       .sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, 'en', { numeric: true }))
       .slice(0, 128)
       .map((s) => ({ ...s, headline: s === cpu })),
   };
 }
-

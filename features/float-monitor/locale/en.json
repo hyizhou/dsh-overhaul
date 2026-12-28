@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Float Monitor",
-    "description": "Semi-transparent draggable capsule floating window showing the DSH host machine's live system resources (CPU, memory, swap, disk, GPU, network, load, every temperature sensor); tap to expand, mobile-friendly. The expanded window has a History tab with line charts of the past hour to 7 days (archived per minute by the host into storageDomain; retention configurable). Inside Docker the network row is hidden until the host /proc is mounted at /host/proc."
+    "description": "Semi-transparent draggable capsule floating window showing the DSH host machine's live system resources (CPU, memory, swap, disk, GPU, network, load, every temperature sensor, battery); tap to expand, mobile-friendly. Readings pick their source per environment: plain Linux reads /proc and sysfs; where /proc is blocked or faked (Android Termux / PRoot) CPU usage comes from cpuidle idle statistics, and GPUs cover Intel i915 and Qualcomm Adreno (kgsl); anything unavailable is labelled with the reason instead of a made-up number. The expanded window has a History tab with line charts of the past hour to 7 days (archived per minute by the host into storageDomain; retention configurable). Battery needs Termux:API and is hidden when absent. Inside Docker the network row is hidden until the host /proc is mounted at /host/proc."
   }
 }

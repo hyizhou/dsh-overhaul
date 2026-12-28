@@ -1,7 +1,8 @@
 /**
  * Float Monitor —— Host 功能点（子路径插件 dsh-overhaul/float-monitor）。
  *
- * 采样与读数在 sampler.js / net.js / sensors.js；历史落盘在 history-store.js。
+ * 采样与读数在 sampler.js（编排）/ cpu.js / gpu.js / sensors.js / net.js / battery.js /
+ * procstats.js；历史落盘在 history-store.js。
  * 本文件只做三件事：Config 校验、采样循环（含喂给历史存储器）、HTTP 路由：
  *
  *   GET  /api/float-monitor/snapshot           匿名。最新快照 + 内存里的实时环形缓冲（浮窗轮询）
@@ -23,6 +24,8 @@ const CLEAR_PATH = '/api/float-monitor/history/clear';
 const MAX_POINTS = 2000;
 const MIN_STEP_SEC = 60;
 const MAX_RANGE_MS = 100 * 24 * 3600 * 1000;
+/** networkCommand 长度上限：一条短命令足够，也避免配置页塞进脚本。 */
+const MAX_COMMAND_LEN = 512;
 
 const DEFAULTS = {
   sampleIntervalMs: 2000,
@@ -32,8 +35,15 @@ const DEFAULTS = {
   showNetwork: true,
   showTemperature: true,
   showGpu: true,
+  /** 显示电量（需要 Termux 的 termux-battery-status；命令不存在时自动不显示）。 */
+  showBattery: true,
   /** 宿主机 /proc 在容器内的只读挂载点；'' = 自动探测 /host/proc、/hostproc。 */
   hostProcPath: '',
+  /**
+   * /proc/net 被封锁时提供网口计数的命令，输出须为 /proc/net/dev 格式
+   * （如 `su -c cat /proc/net/dev`）；'' = 不使用。
+   */
+  networkCommand: '',
   /** 是否把资源读数按分钟聚合后落盘（历史记录页的数据来源）。 */
   recordHistory: true,
   /** 历史记录保留天数，超期的日期记录自动删除。 */
@@ -69,6 +79,7 @@ export const Config = {
       boolOpt(src, config, issues, 'showNetwork');
       boolOpt(src, config, issues, 'showTemperature');
       boolOpt(src, config, issues, 'showGpu');
+      boolOpt(src, config, issues, 'showBattery');
       boolOpt(src, config, issues, 'recordHistory');
       if (src.hostProcPath !== undefined) {
         if (typeof src.hostProcPath !== 'string') {
@@ -77,6 +88,13 @@ export const Config = {
           const v = src.hostProcPath.trim().replace(/\/+$/, '');
           if (v && !v.startsWith('/')) issues.push({ path: ['hostProcPath'], message: 'must be an absolute path' });
           else config.hostProcPath = v;
+        }
+      }
+      if (src.networkCommand !== undefined) {
+        if (typeof src.networkCommand !== 'string' || src.networkCommand.length > MAX_COMMAND_LEN) {
+          issues.push({ path: ['networkCommand'], message: `must be a string of at most ${MAX_COMMAND_LEN} characters` });
+        } else {
+          config.networkCommand = src.networkCommand.trim();
         }
       }
       return issues.length ? { issues } : { value: config };
@@ -108,7 +126,7 @@ function parseHistoryQuery(url) {
 
 /**
  * config 由本行 Config 校验解析：
- * { sampleIntervalMs, historyPoints, show*, hostProcPath, recordHistory, historyRetentionDays }
+ * { sampleIntervalMs, historyPoints, show*, hostProcPath, networkCommand, recordHistory, historyRetentionDays }
  */
 export function apply(ctx, config) {
   const sampler = createSampler(config);
