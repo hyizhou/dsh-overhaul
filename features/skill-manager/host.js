@@ -797,8 +797,10 @@ function findSkillFiles(rootDir, subdir) {
   }
 
   const found = [];
-
-  function scanDir(dir) {
+  // 顶层（扫描根直接层级）的松散 .md 才算单文件技能；更深层的 .md 属于某个
+  // 技能目录的 references 等附属材料，不单独识别。多技能 zip 的两种布局：
+  // 目录束（`<name>/SKILL.md`）与单文件（`<name>.md`）都直接位于压缩包根部。
+  function scanDir(dir, isTop) {
     const entries = readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
       if (IGNORED_DIRS.has(entry.name) || IGNORED_FILES.has(entry.name)) continue;
@@ -806,16 +808,19 @@ function findSkillFiles(rootDir, subdir) {
       if (entry.isDirectory()) {
         const skillMd = join(fullPath, 'SKILL.md');
         if (existsSync(skillMd)) {
+          // 目录束是一个完整技能：SKILL.md 同级的所有文件 / 子目录都是它的一部分，
+          // 不再向下扫描，避免 references 里的 .md 被误识别为更多技能。
           found.push({ dir: fullPath, skillMd });
+        } else {
+          scanDir(fullPath, false);
         }
-        scanDir(fullPath);
-      } else if (entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'SKILL.md') {
+      } else if (isTop && entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'SKILL.md') {
         found.push({ dir: dir, skillMd: fullPath, isFlat: true });
       }
     }
   }
 
-  scanDir(searchRoot);
+  scanDir(searchRoot, true);
   return found;
 }
 
