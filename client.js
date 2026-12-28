@@ -1913,10 +1913,6 @@ window.__ModuleLoader__.load({
       tierLittle: '小核',
       tierBig: '大核',
       tierPrime: '超大核',
-      loadEstimatedLabel: '负载（估算）',
-      loadEstimatedHint: '/proc/loadavg 在此环境不可用，按 CPU 忙碌核数估算',
-      cpuSourceHint: '数据来自 cpuidle 空闲统计（此环境的 /proc/stat 不可用）',
-      cpuUnavailableHint: '此环境没有可用的 CPU 计数器',
     };
     const fmEn = {
       title: 'Resource Monitor',
@@ -1970,10 +1966,6 @@ window.__ModuleLoader__.load({
       tierLittle: 'Little',
       tierBig: 'Big',
       tierPrime: 'Prime',
-      loadEstimatedLabel: 'Load (est.)',
-      loadEstimatedHint: '/proc/loadavg is unavailable here; estimated from busy CPU cores',
-      cpuSourceHint: 'From cpuidle idle statistics (/proc/stat is unavailable here)',
-      cpuUnavailableHint: 'No CPU counter is readable in this environment',
     };
 
     /** Format seconds as e.g. "3d 4h" / "2h 15m" / "45m". */
@@ -2464,12 +2456,11 @@ window.__ModuleLoader__.load({
      *  head with 「实时 / 历史记录」tabs, then the active tab's body. */
     function FmPanelBody({ sample, history, t, mobile, stale, onCollapse, drag, tab, onTab }) {
       const s = sample;
-      // opts.hint: dotted-underline label with a tooltip (data source / why a
-      // reading is unavailable); opts.color overrides the bar colour;
-      // opts.sub: a small line under the bar (clusters, interfaces …).
+      // opts.color overrides the bar colour; opts.sub is a small line under
+      // the bar (the CPU frequency clusters).
       const row = (label, value, pct, opts) => h('div', { className: 'fmon-row' },
         h('div', { className: 'fmon-row-head' },
-          h('span', { className: `fmon-row-label${opts?.hint ? ' fmon-row-label-hint' : ''}`, title: opts?.hint }, label),
+          h('span', { className: 'fmon-row-label' }, label),
           h('span', { className: 'fmon-row-value' }, value),
         ),
         pct === undefined || pct === null || !Number.isFinite(pct)
@@ -2481,9 +2472,6 @@ window.__ModuleLoader__.load({
             })),
         opts?.sub ?? null,
       );
-      const cpuHint = s && (s.unavailable?.cpu
-        ? t('cpuUnavailableHint')
-        : s.sources?.cpu === 'cpuidle' ? t('cpuSourceHint') : undefined);
       return h('div', { className: 'fmon-panel-inner' },
         h('div', { className: 'fmon-panel-head', ...(mobile ? {} : drag) },
           h('span', { className: 'fmon-panel-title' }, t('title')),
@@ -2518,7 +2506,6 @@ window.__ModuleLoader__.load({
               `${s.cpu === null || s.cpu === undefined ? '—' : `${Math.round(s.cpu)}%`} · ${s.cpuCores ?? '—'} ${t('cores')}`,
               s.cpu,
               {
-                hint: cpuHint,
                 // Frequency clusters (big.LITTLE, from the cpuidle backend): one compact line.
                 sub: (s.cpuClusters?.length ?? 0) >= 2
                   ? h('div', { className: 'fmon-row-sub' }, fmClustersText(s.cpuClusters, t))
@@ -2566,11 +2553,8 @@ window.__ModuleLoader__.load({
                 )
               : null,
             h('div', { className: 'fmon-row fmon-row-inline' },
-              h('span', {
-                className: `fmon-row-label${s.loadEstimated ? ' fmon-row-label-hint' : ''}`,
-                title: s.loadEstimated ? t('loadEstimatedHint') : t('loadAria'),
-              }, s.loadEstimated ? t('loadEstimatedLabel') : t('load')),
-              h('span', { className: 'fmon-row-value' },
+              h('span', { className: 'fmon-row-label' }, t('load')),
+              h('span', { className: 'fmon-row-value', title: t('loadAria') },
                 (s.load ?? []).map((v) => (Number.isFinite(v) ? v.toFixed(2) : '—')).join(' / ') || '—'),
             ),
             h('div', { className: 'fmon-row fmon-row-inline' },
@@ -3285,7 +3269,6 @@ window.__ModuleLoader__.load({
 .fmon-row-inline{flex-direction:row;align-items:baseline;justify-content:space-between}
 .fmon-row-host{white-space:normal;word-break:break-word;text-align:right}
 .fmon-row-sub{font-size:10px;line-height:14px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.fmon-row-label-hint{cursor:help;text-decoration:underline dotted;text-underline-offset:2px}
 .fmon-temp-list{display:flex;flex-direction:column;gap:1px;padding-left:2px}
 .fmon-temp-item{display:flex;justify-content:space-between;align-items:baseline;gap:10px;min-width:0;font-size:11px;line-height:15px}
 .fmon-temp-name{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

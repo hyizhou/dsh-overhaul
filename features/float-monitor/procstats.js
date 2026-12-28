@@ -4,8 +4,8 @@
  * 有些环境会把 /proc 节点换成磁盘上的静态文件（Android Termux 的 PRoot-Distro 为让
  * top / htop 不报错，把 /proc/stat、/proc/loadavg、/proc/uptime、/proc/vmstat 绑定成写死
  * 的常量），而真文件又被系统权限封锁。真 /proc 节点一定在 procfs 上，所以用 statfs 的
- * 文件系统类型判定（PROC_SUPER_MAGIC）：假文件一律按「不可读」处理，调用方换别的来源
- * 或在界面上标注原因，绝不把常量当实时值展示。
+ * 文件系统类型判定（PROC_SUPER_MAGIC）：假文件一律按「不可读」处理，调用方换别的来源，
+ * 绝不把常量当实时值展示。
  *
  *   procFileIsReal(path)   path 是否在真 procfs 上（结果缓存）
  *   readRealProc(path)     读真 procfs 文本；假文件 / 读不到 → null

@@ -12,7 +12,7 @@
  *   t, cpu（% | null）, cpuCores, cpuClusters?（cpuidle 后端且多簇时）, mem, swap?, disk?,
  *   net?（有吞吐时）, temp?, gpu?, battery?,
  *   load（[1, 5, 15] | null）, loadEstimated?, uptimeSec（秒 | null）, hostname, platform, arch,
- *   sources { cpu, gpu?, load?, uptime? }, unavailable { cpu? }（原因码，界面据此提示）
+ *   sources { cpu, gpu?, load?, uptime? }, unavailable { cpu? }（原因码，供排查）
  */
 import { readFile, statfs } from 'node:fs/promises';
 import * as os from 'node:os';
