@@ -2008,15 +2008,24 @@ window.__ModuleLoader__.load({
       return parts.join(' · ');
     }
 
-    /** "78% · 充电中 · 31.2 °C"; status and temperature only when known. */
-    function fmBatteryText(b, t) {
+    /** "68% · 9.1 W"（低于 1 W 以 mW 计）：百分比 + 电池功率；功率未知时只有百分比。 */
+    function fmBatteryText(b) {
       const parts = [`${Math.round(b.percent)}%`];
+      if (Number.isFinite(b.powerW)) {
+        parts.push(b.powerW < 1 ? `${Math.round(b.powerW * 1000)} mW` : `${b.powerW.toFixed(1)} W`);
+      }
+      return parts.join(' · ');
+    }
+
+    /** "充电中 · 41.7 °C"：状态与温度作为电量行进度条下的小字。 */
+    function fmBatterySub(b, t) {
       const status = {
         CHARGING: t('battCharging'),
         DISCHARGING: t('battDischarging'),
         FULL: t('battFull'),
         NOT_CHARGING: t('battNotCharging'),
       }[b.status];
+      const parts = [];
       if (status) parts.push(status);
       if (Number.isFinite(b.temperature)) parts.push(`${b.temperature.toFixed(1)} °C`);
       return parts.join(' · ');
@@ -2515,8 +2524,13 @@ window.__ModuleLoader__.load({
             s.swap ? row(t('swap'), `${s.swap.fmtUsed} / ${s.swap.fmtTotal}`, s.swap.percent) : null,
             s.disk ? row(t('disk'), `${s.disk.fmtUsed} / ${s.disk.fmtTotal}`, s.disk.percent) : null,
             // Battery: only when the host has a source (Termux:API on Android phones).
+            // Same rhythm as the CPU row: percentage + power on the head line,
+            // status + temperature in the small line under the bar.
             s.battery
-              ? row(t('battery'), fmBatteryText(s.battery, t), s.battery.percent, { color: fmBatteryColor(s.battery) })
+              ? row(t('battery'), fmBatteryText(s.battery), s.battery.percent, {
+                  color: fmBatteryColor(s.battery),
+                  sub: fmBatterySub(s.battery, t) ? h('div', { className: 'fmon-row-sub' }, fmBatterySub(s.battery, t)) : null,
+                })
               : null,
             s.net
               ? h('div', { className: 'fmon-row' },

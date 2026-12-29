@@ -4,13 +4,13 @@
  * 需要 Termux 侧装了 termux-api 包与 Termux:API 应用；命令不存在时 available 为 false，
  * 快照不带 battery 字段，界面整行不显示。
  *
- * 命令是一次 Android binder 调用（PRoot 下 100–300 ms），不能在采样主循环里同步等待：
- * poll() 发起请求、同一时刻只有一个在途，get() 只读缓存；连续失败 3 次后暂停 10 分钟再试
+ * 命令是一次 Android binder 调用（PRoot 下 0.3–8 秒，偶尔更长），不能在采样主循环里同步等待：
+ * poll() 发起请求、同一时刻只有一个在途，get() 只读缓存；连续失败 3 次后暂停 5 分钟再试
  * （例如用户暂时撤销了 Termux:API 的权限）。
  *
  * createBatterySource() → { available, get(), poll(nowMs) }
  *   值形状：{ percent, status: 'CHARGING'|'DISCHARGING'|'FULL'|'NOT_CHARGING'|'UNKNOWN',
- *            temperature: °C|null, health: string|null, plugged: string|null }
+ *            temperature: °C|null, powerW: W|null, health: string|null, plugged: string|null }
  */
 import { access } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -19,11 +19,12 @@ import { execFile } from 'node:child_process';
 const CANDIDATES = ['/data/data/com.termux/files/usr/bin/termux-battery-status'];
 if (process.env.PREFIX) CANDIDATES.push(`${process.env.PREFIX}/bin/termux-battery-status`);
 
-/** 缓存有效期：电量变化慢，30 秒刷一次足够。 */
-const TTL_MS = 30_000;
+/** 缓存有效期：调用延迟在 0.3–8 秒间波动，电量变化慢，15 秒刷一次足够。 */
+const TTL_MS = 15_000;
 const MAX_FAILS = 3;
-const FAIL_PAUSE_MS = 10 * 60_000;
-const SPAWN_TIMEOUT_MS = 4000;
+const FAIL_PAUSE_MS = 5 * 60_000;
+/** 调用延迟波动大（实测最长近 30 秒），超时放宽；poll 异步发起，慢一点也不阻塞采样。 */
+const SPAWN_TIMEOUT_MS = 20_000;
 
 const STATUSES = new Set(['CHARGING', 'DISCHARGING', 'FULL', 'NOT_CHARGING']);
 const PLUGGED = new Set(['PLUGGED_AC', 'PLUGGED_USB', 'PLUGGED_WIRELESS', 'UNPLUGGED']);
@@ -43,10 +44,19 @@ function normalize(stdout) {
   // 电池不可能到 60 °C，整数达到这个量级即按十分度换算。
   let temp = Number(raw?.temperature);
   if (Number.isInteger(temp) && temp >= 60) temp /= 10;
+  // 功率 = |瞬时电流| × 电压：放电时是整机功耗，充电时是充进电池的功率。
+  // 没有电流计的设备给 Integer.MIN_VALUE 或 0，按无读数处理。
+  const voltageMv = Number(raw?.voltage);
+  let currentUa = Number(raw?.current);
+  if (!Number.isFinite(currentUa) || currentUa === 0 || currentUa < -2e9) currentUa = null;
+  const powerW = currentUa !== null && Number.isFinite(voltageMv) && voltageMv > 0
+    ? Math.round((Math.abs(currentUa) * voltageMv) / 1e7) / 100
+    : null;
   return {
     percent: Math.max(0, Math.min(100, percent)),
     status: STATUSES.has(status) ? status : 'UNKNOWN',
     temperature: temp > -100 && temp < 300 ? Math.round(temp * 10) / 10 : null,
+    powerW,
     health: typeof raw?.health === 'string' && raw.health ? raw.health : null,
     plugged: PLUGGED.has(raw?.plugged) ? raw.plugged : null,
   };
