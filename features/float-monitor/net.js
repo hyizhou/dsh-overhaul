@@ -33,9 +33,14 @@ const HOST_PROC_CANDIDATES = ['/host/proc', '/hostproc'];
 
 /** Interface names that merely mirror traffic already counted on a real NIC
  *  (bridges, veth, bonds, tunnels, container end-points …). Used only when
- *  sysfs cannot tell, i.e. for interfaces read from a host /proc mount. */
+ *  sysfs cannot tell, i.e. for interfaces read from a host /proc mount or via adb.
+ *  Android adds p2p / wifi-aware (virtual wi-fi) and rmnet_ipa / r_rmnet_* (the
+ *  IPA-offload mirrors of rmnet_data*). */
 const VIRTUAL_IFACE =
-  /^(?:lo|br|docker|veth|virbr|vmbr|vmnet|vmenet|lxc|lxdbr|flannel|weave|cbr|cni|podman|nerdctl|kube|cali|bond|tun|tap|vti|gre|gretap|erspan|ip6|sit|isatap|vxlan|geneve|ovs|datapath|wireguard|wg|wtunnel|tailscale|zerotier|zt|dummy|ifb|nlmon|teql|fwbr|fwpr|fwln|macvtap|macvlan|vcan|vnet)/;
+  /^(?:lo|br|docker|veth|virbr|vmbr|vmnet|vmenet|lxc|lxdbr|flannel|weave|cbr|cni|podman|nerdctl|kube|cali|bond|tun|tap|vti|gre|gretap|erspan|ip_|ip6|sit|isatap|tunl|vxlan|geneve|ovs|datapath|wireguard|wg|wtunnel|tailscale|zerotier|zt|dummy|ifb|nlmon|teql|fwbr|fwpr|fwln|macvtap|macvlan|vcan|vnet|p2p|wifi-aware|rmnet_ipa|r_rmnet_)/;
+/** Names that are real NICs when sysfs is not reachable (adb source): Ethernet,
+ *  Wi-Fi, and the rmnet_data* mobile-data interfaces. */
+const PHYSICAL_IFACE = /^(?:eth|en|wlan|wl|rmnet_data|rmnet_usb|usb\d|lan)/;
 /** VLAN sub-interface (`eth0.100`): same wire traffic as its parent. */
 const VLAN_IFACE = /\.\d+$/;
 
@@ -212,9 +217,13 @@ export async function summarizeNetDev(text, source) {
 
   // Prefer real NICs. A host whose uplinks are all virtual (tunnel-only box,
   // a container) keeps the previous "everything but loopback" behaviour.
+  // The adb source cannot probe this container's sysfs: decide by name.
+  const byName = source === 'adb';
   const physical = [];
   for (const name of all.keys()) {
-    if (name !== 'lo' && (await isPhysicalIface(name))) physical.push(name);
+    if (name === 'lo') continue;
+    const p = byName ? PHYSICAL_IFACE.test(name) && !VIRTUAL_IFACE.test(name) && !VLAN_IFACE.test(name) : await isPhysicalIface(name);
+    if (p) physical.push(name);
   }
   const counted = physical.length ? physical : [...all.keys()].filter((n) => n !== 'lo');
 
