@@ -208,7 +208,8 @@ export function createAdbSource(opts = {}) {
       if (stopped) return;
     }
     state = 'running';
-    const proc = spawn(bin, ['-T', 'shell', LOOP_SCRIPT], { stdio: ['ignore', 'pipe', 'pipe'] });
+    // -T 关掉 PTY：否则输出带 \r\n，且 toybox sh 在 PTY 下行为不同。
+    const proc = spawn(bin, ['shell', '-T', LOOP_SCRIPT], { stdio: ['ignore', 'pipe', 'pipe'] });
     child = proc;
     /** 当前记录的行与其起始时刻（'#' 行到达时记）。 */
     let pending = [];

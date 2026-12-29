@@ -4,9 +4,10 @@
  * 需要 Termux 侧装了 termux-api 包与 Termux:API 应用；命令不存在时 available 为 false，
  * 快照不带 battery 字段，界面整行不显示。
  *
- * 命令是一次 Android binder 调用（PRoot 下 0.3–8 秒，偶尔更长），不能在采样主循环里同步等待：
- * poll() 发起请求、同一时刻只有一个在途，get() 只读缓存；连续失败 3 次后暂停 5 分钟再试
- * （例如用户暂时撤销了 Termux:API 的权限）。
+ * 命令是一次 Android binder 调用（PRoot 下约 1.2 秒，手机繁忙时更长），不能在采样主循环里
+ * 同步等待：poll() 发起请求、同一时刻只有一个在途，get() 只读缓存；连续失败 3 次后暂停
+ * 5 分钟再试（例如用户暂时撤销了 Termux:API 的权限）。adb shell 在这台机器上读不到
+ * power_supply 的电流（SELinux 拒绝），Binder 是电池功率的唯一来源。
  *
  * createBatterySource() → { available, get(), poll(nowMs) }
  *   值形状：{ percent, status: 'CHARGING'|'DISCHARGING'|'FULL'|'NOT_CHARGING'|'UNKNOWN',
@@ -19,8 +20,8 @@ import { execFile } from 'node:child_process';
 const CANDIDATES = ['/data/data/com.termux/files/usr/bin/termux-battery-status'];
 if (process.env.PREFIX) CANDIDATES.push(`${process.env.PREFIX}/bin/termux-battery-status`);
 
-/** 缓存有效期：调用延迟在 0.3–8 秒间波动，电量变化慢，15 秒刷一次足够。 */
-const TTL_MS = 15_000;
+/** 缓存有效期：一次调用约 1.2 秒（偶尔更长），5 秒刷一次既跟得上功率变化又不堆积。 */
+const TTL_MS = 5_000;
 const MAX_FAILS = 3;
 const FAIL_PAUSE_MS = 5 * 60_000;
 /** 调用延迟波动大（实测最长近 30 秒），超时放宽；poll 异步发起，慢一点也不阻塞采样。 */
