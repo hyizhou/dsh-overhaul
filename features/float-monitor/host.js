@@ -44,6 +44,12 @@ const DEFAULTS = {
    * （如 `su -c cat /proc/net/dev`）；'' = 不使用。
    */
   networkCommand: '',
+  /**
+   * Android 上经 adb shell 读网速 / 负载 / 电量功率 / GPU 频率（需无线调试已配对连接）；
+   * adbAddress 非空时每次连接前先 `adb connect <adbAddress>`，'' = 用 adb 服务里已有的设备。
+   */
+  adbEnabled: true,
+  adbAddress: '',
   /** 是否把资源读数按分钟聚合后落盘（历史记录页的数据来源）。 */
   recordHistory: true,
   /** 历史记录保留天数，超期的日期记录自动删除。 */
@@ -97,6 +103,14 @@ export const Config = {
           config.networkCommand = src.networkCommand.trim();
         }
       }
+      boolOpt(src, config, issues, 'adbEnabled');
+      if (src.adbAddress !== undefined) {
+        if (typeof src.adbAddress !== 'string' || src.adbAddress.length > 128) {
+          issues.push({ path: ['adbAddress'], message: 'must be a string of at most 128 characters' });
+        } else {
+          config.adbAddress = src.adbAddress.trim();
+        }
+      }
       return issues.length ? { issues } : { value: config };
     },
   },
@@ -126,7 +140,8 @@ function parseHistoryQuery(url) {
 
 /**
  * config 由本行 Config 校验解析：
- * { sampleIntervalMs, historyPoints, show*, hostProcPath, networkCommand, recordHistory, historyRetentionDays }
+ * { sampleIntervalMs, historyPoints, show*, hostProcPath, networkCommand, adbEnabled, adbAddress,
+ *   recordHistory, historyRetentionDays }
  */
 export function apply(ctx, config) {
   const sampler = createSampler(config);
@@ -159,11 +174,13 @@ export function apply(ctx, config) {
 
   ctx.effect(
     () => {
+      void sampler.start();
       void tick();
       const timer = setInterval(() => void tick(), config.sampleIntervalMs);
-      // 卸载：把未满一分钟的桶落盘并关闭 domain（关闭前的最后一次写入，不阻塞卸载流程）。
+      // 卸载：停掉 adb 流、把未满一分钟的桶落盘并关闭 domain（关闭前的最后一次写入，不阻塞卸载流程）。
       return () => {
         clearInterval(timer);
+        sampler.stop();
         return historyStore.close();
       };
     },

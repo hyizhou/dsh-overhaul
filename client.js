@@ -1993,19 +1993,31 @@ window.__ModuleLoader__.load({
 
     /** "37% · 550/750 MHz"; missing readings degrade to "—" / fewer parts.
      *  In RC6 sleep the freq registers read 0 — meaningless, so omit that part.
-     *  A backend without a frequency reading (kgsl) shows the model name instead;
-     *  a GPU temperature, when the host reports one, is appended. */
+     *  A backend without a frequency reading shows the model name instead;
+     *  GPU memory (adb) and a GPU temperature, when the host reports them, are appended. */
     function fmGpuText(g, tempC) {
       const parts = [Number.isFinite(g.busy) ? `${Math.round(g.busy)}%` : '—'];
       const act = Number.isFinite(g.actMhz) && g.actMhz > 0 ? g.actMhz
         : Number.isFinite(g.curMhz) && g.curMhz > 0 ? g.curMhz : null;
       if (act !== null) {
         parts.push(Number.isFinite(g.maxMhz) ? `${act}/${g.maxMhz} MHz` : `${act} MHz`);
-      } else if (g.name) {
-        parts.push(g.name);
       }
+      if (g.name) parts.push(g.name);
+      if (Number.isFinite(g.memBytes) && g.memBytes > 0) parts.push(fmFmtBytes(g.memBytes));
       if (Number.isFinite(tempC)) parts.push(`${tempC.toFixed(1)} °C`);
       return parts.join(' · ');
+    }
+
+    /** Bytes → "1.2 GB" (binary units). */
+    function fmFmtBytes(n) {
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let v = n;
+      let u = 0;
+      while (v >= 1024 && u < units.length - 1) {
+        v /= 1024;
+        u += 1;
+      }
+      return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[u]}`;
     }
 
     /** "68% · 9.1 W"（低于 1 W 以 mW 计）：百分比 + 电池功率；功率未知时只有百分比。 */
@@ -2577,7 +2589,11 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'fmon-row fmon-row-inline' },
               h('span', { className: 'fmon-row-label' }, t('host')),
-              h('span', { className: 'fmon-row-value fmon-row-host' }, `${s.hostname} · ${s.platform}`),
+              // Android shows the model from getprop; elsewhere hostname · kernel.
+              h('span', { className: 'fmon-row-value fmon-row-host' },
+                s.device
+                  ? `${s.device.name}${s.device.android ? ` · Android ${s.device.android}` : ''}${s.device.soc ? ` · ${s.device.soc}` : ''}`
+                  : `${s.hostname} · ${s.platform}`),
             ),
           )
           : h('div', { className: 'fmon-empty' }, t('noData')),

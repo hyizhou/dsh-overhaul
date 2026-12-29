@@ -197,9 +197,17 @@ async function netBytes(config, state) {
     }
   }
   if (text === null) return empty('unknown', 'none');
+  return summarizeNetDev(text, source);
+}
 
+/**
+ * /proc/net/dev 文本 → 一份网络读数（见 netBytes 的返回形状）。host-proc、用户命令与
+ * adb shell 读到的都是宿主机视角，只有本容器 /proc 才需要判定命名空间。
+ */
+export async function summarizeNetDev(text, source) {
   const all = parseNetDev(text);
-  if (all.size === 0) return empty('unknown', source);
+  const empty = (scope) => ({ rx: 0, tx: 0, ifaces: new Map(), countedKey: '', scope, source });
+  if (all.size === 0) return empty('unknown');
   for (const name of physicalCache.keys()) if (!all.has(name)) physicalCache.delete(name);
 
   // Prefer real NICs. A host whose uplinks are all virtual (tunnel-only box,
@@ -217,8 +225,8 @@ async function netBytes(config, state) {
     r.rx += c.rx;
     r.tx += c.tx;
   }
-  // host-proc 与用户命令读到的都是宿主机视角；只有本容器 /proc 才需要判定命名空间。
-  if (source !== 'host-proc' && source !== 'command') {
+  // host-proc、用户命令与 adb 读到的都是宿主机视角；只有本容器 /proc 才需要判定命名空间。
+  if (source !== 'host-proc' && source !== 'command' && source !== 'adb') {
     if (state.scope === undefined) {
       state.scope = (await inContainer()) && (await netnsRestricted()) ? 'container' : 'host';
     }

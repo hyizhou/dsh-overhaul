@@ -84,6 +84,10 @@ export function createGpuSource() {
     get backend() {
       return backend;
     },
+    /** kgsl 后端读到的型号（如 "Adreno 730"）；i915 / 无 GPU 为 null。 */
+    get name() {
+      return name;
+    },
     init,
     async read(now) {
       await init;

@@ -29,6 +29,10 @@
         # /proc/net 被封锁时提供网口计数的命令，输出须为 /proc/net/dev 格式
         # （如 su -c cat /proc/net/dev）；留空不使用
         networkCommand: ''
+        # Android 上经 adb shell（无线调试，需已配对连接）读网速 / 负载 / 电量功率 / GPU 频率
+        adbEnabled: true
+        # 每次连接前先 adb connect 的地址（host:port）；留空则用 adb 服务里已有的设备
+        adbAddress: ''
         # 把读数按分钟聚合后落盘，供浮窗「历史记录」页画图（存 storageDomain）
         recordHistory: true
         # 历史记录保留天数（1–90），超期自动删除

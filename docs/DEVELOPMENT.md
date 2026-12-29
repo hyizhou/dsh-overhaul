@@ -31,7 +31,7 @@ dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 ├── features/
 │   ├── skill-manager/         ← host.js（路由）+ locale/ + icon.svg
 │   ├── float-monitor/         ← host.js（Config + 采样循环 + 路由）、sampler.js（编排）、cpu.js / gpu.js / sensors.js / net.js /
-│   │                            battery.js / procstats.js（各指标按后端读数，普通 Linux 路径不变）、
+│   │                            battery.js / procstats.js / adb.js（各指标按后端读数，普通 Linux 路径不变）、
 │   │                            history-store.js（分钟桶归档到 storageDomain + 聚合查询）+ locale/ + icon.svg
 │   ├── login-hider/           ← host.js + sync.js（Host 侧开关协调器）+ locale/ + icon.svg
 │   ├── global-prompt/         ← host.js（AGENTS.md 读写路由；UI 在 client.js 设置页）+ locale/ + icon.svg
