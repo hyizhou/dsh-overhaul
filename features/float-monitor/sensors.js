@@ -10,7 +10,7 @@
  * 明显不是温度的区（vbat 是毫伏、ibat-lvl 是电流档位）直接丢弃。
  *
  * readTemps()        → [{ label, value, kind, group?, groupLabel? }]
- * summarizeTemps(x)  → { cpu, gpu, disk, max, sensors: [{ label, value, kind, min?, count?, headline }] }
+ * summarizeTemps(x)  → { cpu, gpu, battery, disk, max, sensors: [{ label, value, kind, min?, count?, headline }] }
  */
 import { readFile, readdir } from 'node:fs/promises';
 import * as os from 'node:os';
@@ -192,12 +192,14 @@ function summarizeTemps(sensors) {
   };
   const cpu = hottest(CPU_KINDS);
   const gpu = hottest(new Set(['gpu']));
+  const battery = hottest(new Set(['battery']));
   const disk = hottest(new Set(['disk']));
   const rank = (s) =>
     s === cpu ? 0 : CPU_KINDS.has(s.kind) ? 1 : s.kind === 'gpu' ? 2 : s.kind === 'disk' ? 3 : 4;
   return {
     cpu: cpu?.value ?? null,
     gpu: gpu?.value ?? null,
+    battery: battery?.value ?? null,
     disk: disk?.value ?? null,
     max: list.length ? Math.max(...list.map((s) => s.value)) : null,
     sensors: [...list]

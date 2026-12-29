@@ -8,9 +8,10 @@
  *   domain  name = 'dsh_overhaul_monitor_history', version = 1, layout = 'per-record'
  *   table   days   key = 'd<YYYYMMDD>'（UTC 日期）  value = { day, buckets: Bucket[] }
  *
- *   Bucket = { t, n, cpu, cpuMax, mem, memMax, swap, swapMax, gpu, gpuMax, rx, tx, temp, disk }
+ *   Bucket = { t, n, cpu, cpuMax, mem, memMax, swap, swapMax, gpu, gpuMax, rx, tx, temp, batt, battMax, disk }
  *     t 桶起点（epoch ms，对齐到分钟）  n 样本数  cpu/mem/gpu 均值 %  *Max 峰值 %
- *     rx/tx 均值 KB/s  temp 最高 CPU 温度 ℃  disk/swap 均值 %；无读数的指标为 null
+ *     rx/tx 均值 KB/s  temp 最高 CPU 温度 ℃  batt/battMax 电池温度均值 / 峰值 ℃（有电池的设备才有）
+ *     disk/swap 均值 %；无读数的指标为 null
  *
  * 为什么是 per-record、按天一条：JSON 后端 single 布局每次写入都重写整个 domain，
  * 而这里一分钟写一次、一天 1440 个桶（约 150 KB）；per-record 只重写当天那一个
@@ -58,7 +59,9 @@ function numOrNull(v, min, max) {
 const BUCKET_FIELDS = [
   ['cpu', 0, 100], ['cpuMax', 0, 100], ['mem', 0, 100], ['memMax', 0, 100],
   ['swap', 0, 100], ['swapMax', 0, 100],
-  ['gpu', 0, 100], ['gpuMax', 0, 100], ['rx', 0, 1e9], ['tx', 0, 1e9], ['temp', -100, 500], ['disk', 0, 100],
+  ['gpu', 0, 100], ['gpuMax', 0, 100], ['rx', 0, 1e9], ['tx', 0, 1e9], ['temp', -100, 500],
+  ['batt', -100, 500], ['battMax', -100, 500],
+  ['disk', 0, 100],
 ];
 
 function checkBucket(raw) {
@@ -120,7 +123,16 @@ export function dayKeysBetween(from, to) {
 /** 新的累计器：sum 累加、max 取峰、cnt 计有读数的样本数。 */
 function newAcc(t) {
   return { t, n: 0, cpuSum: 0, cpuMax: 0, cpuCnt: 0, memSum: 0, memMax: 0, gpuSum: 0, gpuMax: 0, gpuCnt: 0,
-    swapSum: 0, swapMax: 0, swapCnt: 0, rxSum: 0, rxCnt: 0, txSum: 0, txCnt: 0, tempMax: null, diskSum: 0, diskCnt: 0 };
+    swapSum: 0, swapMax: 0, swapCnt: 0, rxSum: 0, rxCnt: 0, txSum: 0, txCnt: 0, tempMax: null,
+    battSum: 0, battMax: null, battCnt: 0, diskSum: 0, diskCnt: 0 };
+}
+
+/** 电池温度（°C）：Termux:API 的读数优先，其次 thermal 的 battery 区；没有 → null。 */
+function batteryTempOf(s) {
+  const api = Number(s?.battery?.temperature);
+  if (Number.isFinite(api)) return api;
+  const zone = s?.temp?.battery;
+  return Number.isFinite(zone) ? zone : null;
 }
 
 /** 把一个快照累进累计器。缺读数的指标跳过（不计入分母）。 */
@@ -139,6 +151,8 @@ function addSample(acc, s) {
   if (Number.isFinite(tx)) { acc.txSum += tx; acc.txCnt += 1; }
   const temp = s.temp?.cpu ?? s.temp?.max;
   if (Number.isFinite(temp)) acc.tempMax = acc.tempMax === null ? temp : Math.max(acc.tempMax, temp);
+  const batt = batteryTempOf(s);
+  if (batt !== null) { acc.battSum += batt; acc.battMax = acc.battMax === null ? batt : Math.max(acc.battMax, batt); acc.battCnt += 1; }
   const disk = s.disk?.percent;
   if (Number.isFinite(disk)) { acc.diskSum += disk; acc.diskCnt += 1; }
 }
@@ -162,6 +176,8 @@ function finalize(acc) {
     rx: avg(acc.rxSum, acc.rxCnt),
     tx: avg(acc.txSum, acc.txCnt),
     temp: acc.tempMax === null ? null : r1(acc.tempMax),
+    batt: avg(acc.battSum, acc.battCnt),
+    battMax: acc.battCnt > 0 ? r1(acc.battMax) : null,
     disk: avg(acc.diskSum, acc.diskCnt),
   };
 }
@@ -193,6 +209,12 @@ export function aggregate(minuteBuckets, from, stepSec) {
     if (b.rx !== null) { acc.rxSum += b.rx * n; acc.rxCnt += n; }
     if (b.tx !== null) { acc.txSum += b.tx * n; acc.txCnt += n; }
     if (b.temp !== null) acc.tempMax = acc.tempMax === null ? b.temp : Math.max(acc.tempMax, b.temp);
+    if (b.batt !== null) {
+      acc.battSum += b.batt * n;
+      const bm = b.battMax ?? b.batt;
+      acc.battMax = acc.battMax === null ? bm : Math.max(acc.battMax, bm);
+      acc.battCnt += n;
+    }
     if (b.disk !== null) { acc.diskSum += b.disk * n; acc.diskCnt += n; }
   }
   return [...windows.keys()].sort((a, b) => a - b).map((t) => finalize(windows.get(t)));

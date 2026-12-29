@@ -7,7 +7,8 @@
  *   id = 包名，chunk = 'client.<name>.js'，factory 返回模块导出。
  *
  * 页面内容：时间范围切换（1 小时 / 6 小时 / 24 小时 / 7 天）→ 折线图（占用类拆两张：
- * CPU/GPU 一张、内存/Swap 一张，各自共用 0–100% 坐标；网络、温度各自独立小图）→
+ * CPU/GPU 一张、内存/Swap 一张，各自共用 0–100% 坐标；网络、温度各自独立小图，
+ * 温度图在有电池数据的设备上叠一条电池温度线）→
  * 悬停读数 → 期间均值 / 峰值 → 清空。图表区超过窗口高度时在窗口内滚动，
  * 窗口大小不随内容变化。
  * 数据来自 GET /api/float-monitor/history?from&to&step（Host 按窗口聚合好的分钟桶）。
@@ -42,7 +43,7 @@ window.__ModuleLoader__.load({
       { key: 'swap', label: 'swap', color: '#d08770' },
     ];
     const COLORS = {
-      rx: '#3b82f6', tx: '#f59e0b', temp: '#e06c4a',
+      rx: '#3b82f6', tx: '#f59e0b', temp: '#e06c4a', batt: '#4caf7d',
     };
 
     // ── 格式化 ───────────────────────────────────────────────────────
@@ -251,6 +252,7 @@ window.__ModuleLoader__.load({
         show('gpu') && point.gpu != null ? row(t('gpu'), fmtPct(point.gpu)) : null,
         show('net') && point.rx !== null ? row(t('network'), `↓ ${fmtKbps(point.rx)} · ↑ ${fmtKbps(point.tx)}`) : null,
         show('temp') && point.temp !== null ? row(t('temperature'), fmtTemp(point.temp)) : null,
+        show('temp') && point.batt != null ? row(t('battery'), fmtTemp(point.batt)) : null,
       );
     }
 
@@ -357,10 +359,14 @@ window.__ModuleLoader__.load({
                           ...(has('tx') ? [{ key: 'tx', label: 'netUp', color: COLORS.tx }] : []),
                         ], step: data.step, yFmt: fmtKbps, height: 100, hoverT, setHoverT: pickHover('net'), t }))
                     : null,
-                  has('temp')
+                  // 温度图：CPU 最高温一条线；有电池的设备（手机、笔记本）再叠一条电池温度。
+                  has('temp') || has('batt')
                     ? pctBlock('temp', ['temp'],
-                        h(FhBlock, { title: t('temperature'), points, series: [{ key: 'temp', label: 'tempMax', color: COLORS.temp }],
-                          step: data.step, yFmt: fmtTemp, height: 100, hoverT, setHoverT: pickHover('temp'), t }))
+                        h(FhBlock, { title: t('temperature'), points,
+                          series: [
+                            ...(has('temp') ? [{ key: 'temp', label: 'tempMax', color: COLORS.temp }] : []),
+                            ...(has('batt') ? [{ key: 'batt', label: 'battery', maxKey: 'battMax', color: COLORS.batt }] : []),
+                          ], step: data.step, yFmt: fmtTemp, height: 100, hoverT, setHoverT: pickHover('temp'), t }))
                     : null,
                   h('div', { className: 'fhm-foot' },
                     data.recorded === false ? h('span', { className: 'fhm-warn' }, t('recordingOff')) : null,
