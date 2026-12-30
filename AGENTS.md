@@ -27,3 +27,5 @@
 确认要开发后，新功能一律作为 `dsh-overhaul` 内的**新功能点**实现（参照 `docs/DEVELOPMENT.md`「如何新增一个功能点」），不再新建独立插件目录。
 
 功能点有增减或行为变化时，同步更新 `docs/DETAIL.md`、`README.md` 与本文件的组件表；安装前运行 `node scripts/validate.js` 自检。Git 提交遵循 `.git-commit-convention.md`（Conventional Commits，中文标题与正文）。
+
+**版本号只由用户决定**：未经用户明确要求，任何提交都不要改 `package.json` 的 `version`，功能再大也不升。
