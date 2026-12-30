@@ -70,8 +70,8 @@ const STATUS_MAP = {
 
 const clampPct = (v) => Math.max(0, Math.min(100, v));
 const round2 = (v) => Math.round(v * 100) / 100;
-/** µA × µV → W。 */
-const watts = (curUa, voltUv) => (Number.isFinite(curUa) && curUa !== 0 && Number.isFinite(voltUv) && voltUv > 0
+/** µA × µV → W；电流为 0（满电）是有效读数，Integer.MIN_VALUE（无电流计）→ null。 */
+const watts = (curUa, voltUv) => (Number.isFinite(curUa) && curUa > -2e9 && Number.isFinite(voltUv) && voltUv > 0
   ? round2((Math.abs(curUa) * voltUv) / 1e12)
   : null);
 /** 字符串里的第一个整数（如 "GPU clock: 580000000"）。 */

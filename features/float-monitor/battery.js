@@ -46,10 +46,11 @@ function normalize(stdout) {
   let temp = Number(raw?.temperature);
   if (Number.isInteger(temp) && temp >= 60) temp /= 10;
   // 电池功率 = |瞬时电流| × 电压，带符号：放电为正、充电为负（各厂商 current 的正负号不统一，
-  // 方向以 status 为准）。没有电流计的设备给 Integer.MIN_VALUE 或 0，按无读数处理。
+  // 方向以 status 为准）。满电时电流为 0，是有效读数（0 W）；没有电流计的设备给 Integer.MIN_VALUE
+  // 或不给字段，按无读数处理。
   const voltageMv = Number(raw?.voltage);
   let currentUa = Number(raw?.current);
-  if (!Number.isFinite(currentUa) || currentUa === 0 || currentUa < -2e9) currentUa = null;
+  if (!Number.isFinite(currentUa) || currentUa < -2e9) currentUa = null;
   const magnitudeW = currentUa !== null && Number.isFinite(voltageMv) && voltageMv > 0
     ? Math.round((Math.abs(currentUa) * voltageMv) / 1e7) / 100
     : null;

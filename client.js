@@ -2037,9 +2037,10 @@ window.__ModuleLoader__.load({
       return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[u]}`;
     }
 
-    /** "−13.4 W" / "320 mW"：带符号的电池功率，放电为正、充电为负；低于 1 W 以 mW 计。 */
+    /** "−13.4 W" / "320 mW" / "0 W"：带符号的电池功率，放电为正、充电为负；低于 1 W 以 mW 计。 */
     function fmPowerText(w) {
       const mag = Math.abs(w);
+      if (mag === 0) return '0 W';
       return `${w < 0 ? '−' : ''}${mag < 1 ? `${Math.round(mag * 1000)} mW` : `${mag.toFixed(1)} W`}`;
     }
 
