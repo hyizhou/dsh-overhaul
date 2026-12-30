@@ -15,8 +15,8 @@
  *
  * createAdbSource({ address, bin }) → { available, state, lastRecordAgeMs, start(), stop(), restart(), get() }
  *   get() → 最近 5 秒内的记录 { t, load, netText, battery, gpu } | null
- *     battery: { percent, status, temperature, powerW, battW, chargerW, healthPct, plugged }
- *              powerW 为整机功耗的估计：放电 = 电池功率；充电 = 充电器输入 − 充入电池
+ *     battery: { percent, status, temperature, powerW, chargerW, healthPct, plugged }
+ *              powerW 为带符号的电池功率：放电为正、充电为负；chargerW 是充电器输入功率（单独给出）
  *     gpu:     { busy, freqMhz, memBytes }（读不到的项为 null）
  */
 import { access } from 'node:fs/promises';
@@ -116,9 +116,8 @@ export function mapBattery(kv) {
     if (w !== null && (chargerW === null || w > chargerW)) chargerW = w;
   }
   let powerW = null;
-  if (status === 'DISCHARGING') powerW = battW;
-  else if (status === 'CHARGING') powerW = chargerW !== null && battW !== null ? Math.max(0, round2(chargerW - battW)) : null;
-  else powerW = chargerW;
+  if (status === 'CHARGING') powerW = battW === null ? null : -battW;
+  else powerW = battW;
   const full = Number(kv.batt_full);
   const design = Number(kv.batt_design);
   return {

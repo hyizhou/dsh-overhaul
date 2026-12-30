@@ -11,7 +11,7 @@
  *
  * createBatterySource() → { available, get(), poll(nowMs) }
  *   值形状：{ percent, status: 'CHARGING'|'DISCHARGING'|'FULL'|'NOT_CHARGING'|'UNKNOWN',
- *            temperature: °C|null, powerW: W|null, health: string|null, plugged: string|null }
+ *            temperature: °C|null, powerW: 电池功率 W|null（放电为正、充电为负）, health: string|null, plugged: string|null }
  */
 import { access } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -45,14 +45,15 @@ function normalize(stdout) {
   // 电池不可能到 60 °C，整数达到这个量级即按十分度换算。
   let temp = Number(raw?.temperature);
   if (Number.isInteger(temp) && temp >= 60) temp /= 10;
-  // 功率 = |瞬时电流| × 电压：放电时是整机功耗，充电时是充进电池的功率。
-  // 没有电流计的设备给 Integer.MIN_VALUE 或 0，按无读数处理。
+  // 电池功率 = |瞬时电流| × 电压，带符号：放电为正、充电为负（各厂商 current 的正负号不统一，
+  // 方向以 status 为准）。没有电流计的设备给 Integer.MIN_VALUE 或 0，按无读数处理。
   const voltageMv = Number(raw?.voltage);
   let currentUa = Number(raw?.current);
   if (!Number.isFinite(currentUa) || currentUa === 0 || currentUa < -2e9) currentUa = null;
-  const powerW = currentUa !== null && Number.isFinite(voltageMv) && voltageMv > 0
+  const magnitudeW = currentUa !== null && Number.isFinite(voltageMv) && voltageMv > 0
     ? Math.round((Math.abs(currentUa) * voltageMv) / 1e7) / 100
     : null;
+  const powerW = magnitudeW === null ? null : status === 'CHARGING' ? -magnitudeW : magnitudeW;
   return {
     percent: Math.max(0, Math.min(100, percent)),
     status: STATUSES.has(status) ? status : 'UNKNOWN',

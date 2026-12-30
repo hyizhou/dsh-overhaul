@@ -1933,9 +1933,6 @@ window.__ModuleLoader__.load({
       battDischarging: '使用电池',
       battFull: '已充满',
       battNotCharging: '未充电',
-      tierLittle: '小核',
-      tierBig: '大核',
-      tierPrime: '超大核',
     };
     const fmEn = {
       title: 'Resource Monitor',
@@ -1986,9 +1983,6 @@ window.__ModuleLoader__.load({
       battDischarging: 'On battery',
       battFull: 'Full',
       battNotCharging: 'Not charging',
-      tierLittle: 'Little',
-      tierBig: 'Big',
-      tierPrime: 'Prime',
     };
 
     /** Format seconds as e.g. "3d 4h" / "2h 15m" / "45m". */
@@ -2043,25 +2037,20 @@ window.__ModuleLoader__.load({
       return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[u]}`;
     }
 
-    /** "68% · 9.1 W"（低于 1 W 以 mW 计）：百分比 + 电池功率；功率未知时只有百分比。 */
-    function fmBatteryText(b) {
-      const parts = [`${Math.round(b.percent)}%`];
-      if (Number.isFinite(b.powerW)) {
-        parts.push(b.powerW < 1 ? `${Math.round(b.powerW * 1000)} mW` : `${b.powerW.toFixed(1)} W`);
-      }
-      return parts.join(' · ');
+    /** "−13.4 W" / "320 mW"：带符号的电池功率，放电为正、充电为负；低于 1 W 以 mW 计。 */
+    function fmPowerText(w) {
+      const mag = Math.abs(w);
+      return `${w < 0 ? '−' : ''}${mag < 1 ? `${Math.round(mag * 1000)} mW` : `${mag.toFixed(1)} W`}`;
     }
 
-    /** "充电中 · 41.7 °C"：状态与温度作为电量行进度条下的小字。 */
-    function fmBatterySub(b, t) {
-      const status = {
-        CHARGING: t('battCharging'),
-        DISCHARGING: t('battDischarging'),
-        FULL: t('battFull'),
-        NOT_CHARGING: t('battNotCharging'),
-      }[b.status];
-      const parts = [];
-      if (status) parts.push(status);
+    const FM_BATT_STATUS_KEY = { CHARGING: 'battCharging', DISCHARGING: 'battDischarging', FULL: 'battFull', NOT_CHARGING: 'battNotCharging' };
+
+    /** "33% · −13.4 W · 29.1 °C"：百分比 + 带符号的电池功率 + 温度，一行说完；
+ *  功率未知时用充电状态文字代替符号。 */
+    function fmBatteryText(b, t) {
+      const parts = [`${Math.round(b.percent)}%`];
+      if (Number.isFinite(b.powerW)) parts.push(fmPowerText(b.powerW));
+      else if (FM_BATT_STATUS_KEY[b.status]) parts.push(t(FM_BATT_STATUS_KEY[b.status]));
       if (Number.isFinite(b.temperature)) parts.push(`${b.temperature.toFixed(1)} °C`);
       return parts.join(' · ');
     }
@@ -2072,19 +2061,6 @@ window.__ModuleLoader__.load({
       if (b.percent <= 15) return 'var(--dsw-alias-state-error-primary)';
       if (b.percent <= 30) return 'var(--dsw-alias-state-warning-primary, #e6a23c)';
       return 'var(--dsw-alias-state-business-primary)';
-    }
-
-    /** big.LITTLE cluster name by frequency order (小核 / 大核 / 超大核); unknown tiers show their max clock. */
-    function fmTierName(c, t) {
-      const names = [t('tierLittle'), t('tierBig'), t('tierPrime')];
-      return names[c.tier] ?? (c.maxMhz ? `${c.maxMhz} MHz` : `#${c.tier}`);
-    }
-
-    /** "小核 ×4 19% @1.80 GHz · 大核 ×3 4% · …" — one compact line for the frequency clusters. */
-    function fmClustersText(clusters, t) {
-      return clusters
-        .map((c) => `${fmTierName(c, t)} ×${c.cores} ${Math.round(c.busy)}%${c.curMhz ? ` @${(c.curMhz / 1000).toFixed(2)} GHz` : ''}`)
-        .join(' · ');
     }
 
     /** Row-head value for the temperature block: say which reading it is. */
@@ -2500,8 +2476,9 @@ window.__ModuleLoader__.load({
      *  head with 「实时 / 历史记录」tabs, then the active tab's body. */
     function FmPanelBody({ sample, history, t, mobile, stale, onCollapse, drag, tab, onTab }) {
       const s = sample;
-      // opts.color overrides the bar colour; opts.sub is a small line under
-      // the bar (the CPU frequency clusters).
+      // One reading per row: label, value, bar (opts.color overrides the bar colour).
+      // Per-core clusters and per-interface throughput stay in the snapshot for the
+      // API / settings page; the card shows one figure per metric only.
       const row = (label, value, pct, opts) => h('div', { className: 'fmon-row' },
         h('div', { className: 'fmon-row-head' },
           h('span', { className: 'fmon-row-label' }, label),
@@ -2514,7 +2491,6 @@ window.__ModuleLoader__.load({
               className: 'fmon-row-bar-fill',
               style: { width: `${Math.max(0, Math.min(100, pct))}%`, background: opts?.color ?? fmBarColor(pct) },
             })),
-        opts?.sub ?? null,
       );
       return h('div', { className: 'fmon-panel-inner' },
         h('div', { className: 'fmon-panel-head', ...(mobile ? {} : drag) },
@@ -2548,43 +2524,18 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'fmon-rows' },
             row(t('cpu'),
               `${s.cpu === null || s.cpu === undefined ? '—' : `${Math.round(s.cpu)}%`} · ${s.cpuCores ?? '—'} ${t('cores')}`,
-              s.cpu,
-              {
-                // Frequency clusters (big.LITTLE, from the cpuidle backend): one compact line.
-                sub: (s.cpuClusters?.length ?? 0) >= 2
-                  ? h('div', { className: 'fmon-row-sub' }, fmClustersText(s.cpuClusters, t))
-                  : null,
-              }),
+              s.cpu),
             row(t('memory'), `${s.mem?.fmtUsed} / ${s.mem?.fmtTotal}`, s.mem?.percent),
             s.swap ? row(t('swap'), `${s.swap.fmtUsed} / ${s.swap.fmtTotal}`, s.swap.percent) : null,
             s.disk ? row(t('disk'), `${s.disk.fmtUsed} / ${s.disk.fmtTotal}`, s.disk.percent) : null,
-            // Battery: only when the host has a source (Termux:API on Android phones).
-            // Same rhythm as the CPU row: percentage + power on the head line,
-            // status + temperature in the small line under the bar.
+            // Battery: only when the host has a source (Termux:API / adb on Android phones).
             s.battery
-              ? row(t('battery'), fmBatteryText(s.battery), s.battery.percent, {
-                  color: fmBatteryColor(s.battery),
-                  sub: fmBatterySub(s.battery, t) ? h('div', { className: 'fmon-row-sub' }, fmBatterySub(s.battery, t)) : null,
-                })
+              ? row(t('battery'), fmBatteryText(s.battery, t), s.battery.percent, { color: fmBatteryColor(s.battery) })
               : null,
+            // The host only sends net when it can really see the machine's traffic.
             s.net
-              ? h('div', { className: 'fmon-row' },
-                h('div', { className: 'fmon-row-head' },
-                  h('span', { className: 'fmon-row-label' }, t('network')),
-                  h('span', { className: 'fmon-row-value' },
-                    `${t('netDown')} ${fmFmtKbps(s.net.rxKbps)} · ${t('netUp')} ${fmFmtKbps(s.net.txKbps)}`),
-                ),
-                // The host only sends net when it can really see the machine's
-                // traffic. Multi-NIC hosts list which physical interface carries
-                // what (idle ones included) so a "wrong NIC" suspicion is
-                // checkable at a glance.
-                (s.net.interfaces?.length ?? 0) >= 2
-                  ? h('div', { className: 'fmon-row-sub' },
-                      s.net.interfaces.slice(0, 4)
-                        .map((i) => `${i.name} ${t('netDown')} ${fmFmtKbps(i.rxKbps)} ${t('netUp')} ${fmFmtKbps(i.txKbps)}`)
-                        .join(' · ') + (s.net.interfaces.length > 4 ? ` …${s.net.interfaces.length - 4}` : ''))
-                  : null,
-            )
+              ? row(t('network'),
+                  `${t('netDown')} ${fmFmtKbps(s.net.rxKbps)} · ${t('netUp')} ${fmFmtKbps(s.net.txKbps)}`)
               : null,
             s.gpu
               ? row(t('gpu'), fmGpuText(s.gpu, s.temp?.gpu), s.gpu.busy)
@@ -3321,7 +3272,6 @@ window.__ModuleLoader__.load({
 .fmon-row-bar-fill{display:block;height:100%;border-radius:2px;transition:width .5s ease}
 .fmon-row-inline{flex-direction:row;align-items:baseline;justify-content:space-between}
 .fmon-row-host{white-space:normal;word-break:break-word;text-align:right}
-.fmon-row-sub{font-size:10px;line-height:14px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .fmon-temp-list{display:flex;flex-direction:column;gap:1px;padding-left:2px}
 .fmon-temp-item{display:flex;justify-content:space-between;align-items:baseline;gap:10px;min-width:0;font-size:11px;line-height:15px}
 .fmon-temp-name{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
