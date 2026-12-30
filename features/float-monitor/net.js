@@ -150,9 +150,10 @@ function parseNetDev(text) {
 /**
  * One network reading: headline RX/TX byte counters (sum of the counted
  * interfaces), those interfaces' own counters, and where the numbers come from.
- *   source: 'host-proc' | 'proc' | 'netinterfaces' | 'none'
+ *   source: 'host-proc' | 'proc' | 'command' | 'netinterfaces' | 'none'
  *   scope:  'host' | 'container' | 'unsupported' | 'unknown'
  * `state` caches facts that cannot change while the process lives.
+ * config.backends 限定了可用的来源（由环境档案给出，见 env.js），缺省全部。
  */
 async function netBytes(config, state) {
   const empty = (scope, source) => ({ rx: 0, tx: 0, ifaces: new Map(), countedKey: '', scope, source });
@@ -168,11 +169,14 @@ async function netBytes(config, state) {
     }
     return r;
   }
-  if (state.hostProc === undefined) state.hostProc = await resolveHostProc(config.hostProcPath);
+  const allowed = new Set(config.backends ?? ['host-proc', 'proc', 'command']);
+  if (allowed.has('host-proc') && state.hostProc === undefined) {
+    state.hostProc = await resolveHostProc(config.hostProcPath);
+  }
 
   let text = null;
   let source = 'none';
-  if (state.hostProc) {
+  if (allowed.has('host-proc') && state.hostProc) {
     try {
       text = await readFile(`${state.hostProc}/1/net/dev`, 'utf-8');
       source = 'host-proc';
@@ -180,7 +184,7 @@ async function netBytes(config, state) {
       text = null; // mount vanished or unreadable → local view
     }
   }
-  if (text === null) {
+  if (text === null && allowed.has('proc')) {
     try {
       text = await readFile('/proc/net/dev', 'utf-8');
       source = 'proc';
@@ -189,7 +193,7 @@ async function netBytes(config, state) {
     }
   }
   // 最后手段：用户配置的命令。失败后一分钟内不再重试，避免每个采样周期都起一个进程。
-  if (text === null && config.networkCommand && Date.now() >= (state.cmdRetryAt ?? 0)) {
+  if (text === null && allowed.has('command') && config.networkCommand && Date.now() >= (state.cmdRetryAt ?? 0)) {
     try {
       const { stdout } = await execFileAsync('/bin/sh', ['-c', config.networkCommand], {
         timeout: 3000,

@@ -16,6 +16,7 @@
 
 import { createSampler } from './sampler.js';
 import { createHistoryStore } from './history-store.js';
+import { ENVIRONMENT_IDS } from './env.js';
 
 const API_PATH = '/api/float-monitor/snapshot';
 const HISTORY_PATH = '/api/float-monitor/history';
@@ -50,6 +51,11 @@ const DEFAULTS = {
    */
   adbEnabled: true,
   adbAddress: '',
+  /**
+   * 运行环境档案：'auto' = 启动时探测（PRoot / Android / Linux / Windows / macOS），
+   * 也可强制指定为 env.js PROFILES 里的一个 id。
+   */
+  environment: 'auto',
   /** 是否把资源读数按分钟聚合后落盘（历史记录页的数据来源）。 */
   recordHistory: true,
   /** 历史记录保留天数，超期的日期记录自动删除。 */
@@ -111,6 +117,13 @@ export const Config = {
           config.adbAddress = src.adbAddress.trim();
         }
       }
+      if (src.environment !== undefined) {
+        if (!ENVIRONMENT_IDS.includes(src.environment)) {
+          issues.push({ path: ['environment'], message: `must be one of: ${ENVIRONMENT_IDS.join(', ')}` });
+        } else {
+          config.environment = src.environment;
+        }
+      }
       return issues.length ? { issues } : { value: config };
     },
   },
@@ -140,7 +153,7 @@ function parseHistoryQuery(url) {
 
 /**
  * config 由本行 Config 校验解析：
- * { sampleIntervalMs, historyPoints, show*, hostProcPath, networkCommand, adbEnabled, adbAddress,
+ * { sampleIntervalMs, historyPoints, show*, hostProcPath, networkCommand, adbEnabled, adbAddress, environment,
  *   recordHistory, historyRetentionDays }
  */
 export function apply(ctx, config) {

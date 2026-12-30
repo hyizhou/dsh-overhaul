@@ -12,7 +12,7 @@
  *
  * 都是 sysfs 全局属性：容器内读到的就是宿主机 GPU。GPU 不会热插拔，探测一次即可。
  *
- * createGpuSource() → { backend, init, read(nowMs) }
+ * createGpuSource({ backends }) → { backend, name, init, read(nowMs) }
  *   read → { busy: number|null, curMhz, maxMhz, actMhz, name: string|null } | null
  */
 import * as os from 'node:os';
@@ -59,7 +59,8 @@ function prettifyModel(raw) {
   return m ? `${m[1]} ${m[2]}` : raw || null;
 }
 
-export function createGpuSource() {
+/** backends：按环境档案（env.js）给的候选清单依序探测，缺省 ['i915', 'kgsl']。 */
+export function createGpuSource({ backends = ['i915', 'kgsl'] } = {}) {
   /** 'i915' | 'kgsl' | 'none'，探测完成后固定。 */
   let backend = null;
   let gtDir = null;
@@ -70,12 +71,16 @@ export function createGpuSource() {
 
   const init = (async () => {
     if (os.platform() !== 'linux') return (backend = 'none');
-    gtDir = await probeI915();
-    if (gtDir) return (backend = 'i915');
-    // 这次读取同时把 gpubusy 的窗口清零，首次正式读数不会被一段很长的旧窗口稀释。
-    if ((await readTrim(`${KGSL_DIR}/gpubusy`)) !== null) {
-      name = prettifyModel(await readTrim(`${KGSL_DIR}/gpu_model`));
-      return (backend = 'kgsl');
+    for (const b of backends) {
+      if (b === 'i915') {
+        gtDir = await probeI915();
+        if (gtDir) return (backend = 'i915');
+      }
+      if (b === 'kgsl' && (await readTrim(`${KGSL_DIR}/gpubusy`)) !== null) {
+        // 这次读取同时把 gpubusy 的窗口清零，首次正式读数不会被一段很长的旧窗口稀释。
+        name = prettifyModel(await readTrim(`${KGSL_DIR}/gpu_model`));
+        return (backend = 'kgsl');
+      }
     }
     return (backend = 'none');
   })();

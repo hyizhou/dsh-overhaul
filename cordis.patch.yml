@@ -33,6 +33,9 @@
         adbEnabled: true
         # 每次连接前先 adb connect 的地址（host:port）；留空则用 adb 服务里已有的设备
         adbAddress: ''
+        # 运行环境档案：auto = 启动时探测（PRoot 容器 / Android / Linux / Windows / macOS），
+        # 决定各项读数走哪套来源；也可强制指定为 proot / android / linux / windows / darwin
+        environment: auto
         # 把读数按分钟聚合后落盘，供浮窗「历史记录」页画图（存 storageDomain）
         recordHistory: true
         # 历史记录保留天数（1–90），超期自动删除

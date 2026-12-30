@@ -1,5 +1,5 @@
 /**
- * Float Monitor —— CPU 占用：按后端自动选择，普通 Linux 的口径与结果不变。
+ * Float Monitor —— CPU 占用：候选后端由环境档案（env.js）给出，按序探测取第一个可用的。
  *
  *   procstat  /proc/stat 在真 procfs 上（见 procstats.js）。与 os.cpus() 同口径：
  *             busy = 1 − Δidle / Δ(user + nice + sys + irq + idle)。
@@ -18,7 +18,7 @@
  *   - 簇的编号（小核 / 大核 / 超大核）按全部 CPU 的最高频率定一次模板，不随关核漂移，
  *     簇里只计在线的核；标题核数固定为机器的总核数。
  *
- * createCpuSource() → { backend, init, read(nowMs) }
+ * createCpuSource({ backends }) → { backend, init, read(nowMs) }
  *   read → { busy: number|null, cores: number, clusters: [{ tier, cores, busy, maxMhz, curMhz }]|null }
  *   clusters 仅 cpuidle 后端且机器有 ≥ 2 个频率簇时给出（只含有在线核的簇）。
  */
@@ -218,7 +218,11 @@ function osTimes() {
   return { idle, total, n: list.length };
 }
 
-export function createCpuSource() {
+/**
+ * backends：按环境档案（env.js）给的候选清单依序探测，取第一个可用的；缺省为全部。
+ * 一个都不可用时退回 'os'。
+ */
+export function createCpuSource({ backends = ['procstat', 'cpuidle', 'os'] } = {}) {
   const cpuidle = createCpuidleBackend();
   /** 'procstat' | 'cpuidle' | 'os'，探测完成后固定。 */
   let backend = null;
@@ -227,12 +231,14 @@ export function createCpuSource() {
   let cores = 0;
 
   const init = (async () => {
-    if (await procFileIsReal('/proc/stat')) return (backend = 'procstat');
-    const hasSysfs = await readFile(`${SYS_CPU}/online`, 'utf-8').then(
-      () => true,
-      () => false,
-    );
-    return (backend = hasSysfs ? 'cpuidle' : 'os');
+    for (const b of backends) {
+      if (b === 'procstat' && (await procFileIsReal('/proc/stat'))) return (backend = 'procstat');
+      if (b === 'cpuidle' && (await readFile(`${SYS_CPU}/online`, 'utf-8').then(() => true, () => false))) {
+        return (backend = 'cpuidle');
+      }
+      if (b === 'os') return (backend = 'os');
+    }
+    return (backend = 'os');
   })();
 
   return {

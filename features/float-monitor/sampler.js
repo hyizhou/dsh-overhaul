@@ -1,20 +1,22 @@
 /**
  * Float Monitor —— 采样编排：把各读数来源拼成一个快照。
  *
- * CPU（cpu.js）、GPU（gpu.js）、温度（sensors.js）、网络（net.js）、电量（battery.js）、
- * load / uptime（procstats.js）各自按后端自动选择；Android 上若 adb 已连接（adb.js），
- * 网速、负载、电量 / 功率、GPU 频率优先取那条常驻流的 1 秒读数。这里只负责拼装快照与
+ * 启动时先判定运行环境（env.js），档案给出每个指标的候选来源清单；CPU（cpu.js）、GPU（gpu.js）、
+ * 网络（net.js）、电量（battery.js）、load / uptime（procstats.js）只在清单内按序探测。
+ * 清单含 adb 的环境下若 adb 已连接（adb.js），网速、负载、电量 / 功率、GPU 频率优先取那条
+ * 常驻流的 1 秒读数。温度（sensors.js）与内存 / 磁盘各平台同一套读法。这里只负责拼装快照与
  * 标注来源。采样节奏、历史落盘与 HTTP 路由见 host.js / history-store.js。
  *
- * createSampler(config) → { sampleOnce, start, stop }
- *   sampleOnce(): Promise<{ sample }>；start / stop 管理 adb 流的生命周期（无 adb 时为空操作）。
+ * createSampler(config) → { sampleOnce, start, stop, ready }
+ *   sampleOnce(): Promise<{ sample }>；start / stop 管理 adb 流的生命周期（无 adb 时为空操作）；
+ *   ready: Promise<{ id, label, evidence }>，环境探测结果。
  *
  * 快照字段（可选字段只在有内容时出现）：
  *   t, cpu（% | null）, cpuCores, cpuClusters?（cpuidle 后端且多簇时）, mem, swap?, disk?,
  *   net?（有吞吐时）, temp?, gpu?, battery?,
  *   load（[1, 5, 15] | null）, loadEstimated?, uptimeSec（秒 | null）, hostname, platform, arch,
  *   device?（Android：{ name, android, soc }，来自 getprop）,
- *   sources { cpu, gpu?, load?, uptime? }, unavailable { cpu? }（原因码，供排查）
+ *   sources { env, cpu, gpu?, load?, uptime? }, unavailable { cpu? }（原因码，供排查）
  */
 import { readFile, statfs } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -26,6 +28,7 @@ import { createAdbSource } from './adb.js';
 import { netBytes, summarizeNetDev } from './net.js';
 import { readTemps, summarizeTemps } from './sensors.js';
 import { createLoadEstimator, readLoadavg, readUptimeSec } from './procstats.js';
+import { detectEnvironment } from './env.js';
 
 export { fmtBytes };
 
@@ -73,9 +76,8 @@ async function readSwap() {
   };
 }
 
-/** os.loadavg / os.uptime 只在非 Linux 平台作兜底：Linux 上它们读的正是可能被伪造的 /proc 文件。 */
-const fallbackLoad = () => (os.platform() === 'linux' ? null : [...(os.loadavg?.() ?? [])].slice(0, 3));
-const fallbackUptime = () => (os.platform() === 'linux' ? null : os.uptime());
+/** os.loadavg / os.uptime：Linux 上它们读的正是可能被伪造的 /proc 文件，只给档案明确列出 'os' 的环境用。 */
+const osLoad = () => [...(os.loadavg?.() ?? [])].slice(0, 3);
 
 const GETPROP = '/system/bin/getprop';
 const prop = (key) => new Promise((resolve) => {
@@ -101,17 +103,36 @@ async function readDeviceInfo() {
   return { name, android: android || null, soc: soc || null };
 }
 
+/** 按档案建各指标的来源；清单里没有的指标直接不建。 */
+function buildSources(config, env) {
+  const p = env.profile;
+  const loadEstimator = createLoadEstimator();
+  return {
+    env,
+    cpu: createCpuSource({ backends: p.cpu }),
+    gpu: config.showGpu && p.gpu.length ? createGpuSource({ backends: p.gpu }) : null,
+    battery: config.showBattery && p.battery.includes('termux-api') ? createBatterySource() : null,
+    adb: config.adbEnabled && p.net.includes('adb') ? createAdbSource({ address: config.adbAddress }) : null,
+    loadEstimator,
+  };
+}
+
+/** 没有任何网络来源的档案（非 Linux 平台）：按「不支持」处理，UI 不显示网络行。 */
+const NO_NET = { rx: 0, tx: 0, ifaces: new Map(), countedKey: '', scope: 'unsupported', source: 'none' };
+
 /**
  * 建一个采样器。config 为本行 Config 校验后的配置
  * （showSwap / showDisk / showNetwork / showTemperature / showGpu / showBattery /
- *   hostProcPath / networkCommand / adbEnabled / adbAddress）。
+ *   hostProcPath / networkCommand / adbEnabled / adbAddress / environment）。
+ * 环境探测异步完成；首个采样与 start() 都会等它。
  */
 export function createSampler(config) {
-  const cpu = createCpuSource();
-  const gpu = config.showGpu ? createGpuSource() : null;
-  const battery = config.showBattery ? createBatterySource() : null;
-  const adb = config.adbEnabled ? createAdbSource({ address: config.adbAddress }) : null;
-  const loadEstimator = createLoadEstimator();
+  const ready = detectEnvironment(config.environment ?? 'auto').then((env) => {
+    const s = buildSources(config, env);
+    sources = s;
+    return env;
+  });
+  let sources = null;
   /** Cached network facts (host /proc mount, container scope). */
   const netState = {};
   let prevNet = null;
@@ -120,6 +141,9 @@ export function createSampler(config) {
 
   /** One full sample of host resources. */
   const sampleOnce = async () => {
+    const env = await ready;
+    const { cpu, gpu, battery, adb, loadEstimator } = sources;
+    const p = env.profile;
     const now = Date.now();
     // 电量读取是异步的 binder 调用，发起后不等它，读上一次的缓存。
     if (battery) void battery.poll(now);
@@ -127,19 +151,49 @@ export function createSampler(config) {
     // adb 流最近 5 秒内的记录；没有则为 null，各项退回各自的读取路径。
     const a = adb?.get() ?? null;
 
-    // load：adb 真值 → 真 /proc/loadavg → 按 CPU 忙碌核数估算 → 非 Linux 退回 os。
-    let load = a?.load ?? (await readLoadavg());
+    // load：沿档案清单找第一个给得出读数的来源。
     let loadEstimated = false;
-    if (load === null) {
-      if (Number.isFinite(reading.busy) && reading.cores > 0) {
-        load = loadEstimator.update(reading.busy / 100, reading.cores, now);
-        loadEstimated = true;
-      } else {
-        load = fallbackLoad();
+    let load = null;
+    let loadSource = 'none';
+    const procLoad = p.load.includes('procfs') ? await readLoadavg() : null;
+    for (const step of p.load) {
+      const ok = {
+        adb: () => a?.load ?? null,
+        procfs: () => procLoad,
+        estimated: () => {
+          if (!Number.isFinite(reading.busy) || reading.cores <= 0) return null;
+          loadEstimated = true;
+          return loadEstimator.update(reading.busy / 100, reading.cores, now);
+        },
+        os: () => osLoad(),
+      }[step]?.();
+      if (ok) {
+        load = ok;
+        loadSource = step === 'procfs' ? 'proc' : step;
+        break;
       }
     }
-    const uptime = await readUptimeSec();
-    const uptimeSec = uptime.sec === null ? fallbackUptime() : Math.round(uptime.sec);
+    // uptime 同理；readUptimeSec 一次给出真 /proc/uptime 或 /proc/self/stat 反推值，按清单取舍。
+    const up = p.uptime.some((s) => s === 'procfs' || s === 'self-stat') ? await readUptimeSec() : null;
+    let uptimeSec = null;
+    let uptimeSource = 'none';
+    for (const step of p.uptime) {
+      if (step === 'procfs' && up?.source === 'proc') {
+        uptimeSec = Math.round(up.sec);
+        uptimeSource = 'proc';
+        break;
+      }
+      if (step === 'self-stat' && up?.source === 'self-stat') {
+        uptimeSec = Math.round(up.sec);
+        uptimeSource = 'self-stat';
+        break;
+      }
+      if (step === 'os') {
+        uptimeSec = Math.round(os.uptime());
+        uptimeSource = 'os';
+        break;
+      }
+    }
 
     const totalMem = os.totalmem();
     const freeMem = os.freemem();
@@ -153,7 +207,9 @@ export function createSampler(config) {
       fmtUsed: fmtBytes(usedMem),
     };
     const swap = config.showSwap ? await readSwap() : null;
-    const net = a?.netText ? await summarizeNetDev(a.netText, 'adb') : await netBytes(config, netState);
+    let net = NO_NET;
+    if (a?.netText && p.net.includes('adb')) net = await summarizeNetDev(a.netText, 'adb');
+    else if (p.net.some((b) => b !== 'adb')) net = await netBytes({ ...config, backends: p.net }, netState);
 
     const sample = {
       t: now,
@@ -167,10 +223,10 @@ export function createSampler(config) {
       platform: `${os.platform()} ${os.release()}`,
       arch: os.arch(),
     };
-    const sources = { cpu: cpu.backend };
-    if (gpu) sources.gpu = gpu.backend;
-    sources.load = a?.load ? 'adb' : loadEstimated ? 'estimated' : load === null ? 'none' : 'proc';
-    sources.uptime = uptime.source === 'none' ? (uptimeSec === null ? 'none' : 'os') : uptime.source;
+    const src = { env: env.id, cpu: cpu.backend };
+    if (gpu) src.gpu = gpu.backend;
+    src.load = loadSource;
+    src.uptime = uptimeSource;
     /** 原因码：cpu = 'no-source'。 */
     const unavailable = {};
 
@@ -240,23 +296,25 @@ export function createSampler(config) {
       if (b) sample.battery = b;
     }
     if (!devicePromise) devicePromise = readDeviceInfo();
-    const device = await devicePromise;
+    const device = p.device === 'getprop' ? await devicePromise : null;
     if (device) sample.device = device;
 
-    sample.sources = sources;
+    sample.sources = src;
     if (Object.keys(unavailable).length) sample.unavailable = unavailable;
     return { sample };
   };
 
   return {
     sampleOnce,
+    ready,
     /** 启动 adb 流（不可用时为空操作）；由 host.js 在采样循环的 effect 里调用。 */
     async start() {
-      if (adb) await adb.start();
+      await ready;
+      if (sources.adb) await sources.adb.start();
     },
     /** 停止 adb 流并清理定时器。 */
     stop() {
-      adb?.stop();
+      void ready.then(() => sources.adb?.stop());
     },
   };
 }
