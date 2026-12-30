@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | `dsh-overhaul` | `dsh-overhaul`（包根） | **不是功能点**：client.js 发现锚点（DSH client-modules 只从裸包名行发现前端）+ Login Hider 协调器宿主。**不可删、不可关** | — |
 | `dsh-overhaul-skill-manager` | `dsh-overhaul/skill-manager` | 技能列表 + 技能工作台 UI（查看 = 创建同一页面：文件树、预览 / 编辑、上传 / 重命名 / 删除 / 可执行、ZIP 导入导出）+ HTTP 路由 | 原 `@local/skill-manager` |
-| `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 采样路由 + 历史归档/查询路由 + 胶囊浮窗 UI（实时 / 历史记录两页；历史页 UI 在包内 chunk `client.float-history.js`） | 原 `@local/dsh-float-monitor` |
+| `dsh-overhaul-float-monitor` | `dsh-overhaul/float-monitor` | 采样路由 + 历史归档/查询路由 + 设置路由（配置写回 / adb 操作）+ 胶囊浮窗 UI（实时 / 历史记录两页；历史页 UI 在包内 chunk `client.float-history.js`）+ 设置页（包内 chunk `client.float-settings.js`） | 原 `@local/dsh-float-monitor` |
 | `dsh-overhaul-login-hider` | `dsh-overhaul/login-hider` | 对称开关代理：开 → 禁用宿主账号插件组；关 / 整包禁用 → 自动恢复 | 新增 |
 | `dsh-overhaul-global-prompt` | `dsh-overhaul/global-prompt` | 设置导航加「全局提示词」页：编辑全局 `$DSH_HOME/AGENTS.md`，手动保存、原子写入、并发冲突检测 | 新增 |
 | `dsh-overhaul-cost-estimate` | `dsh-overhaul/cost-estimate` | 设置导航加「金额预估」页（模型单价，存 `$DSH_HOME/dsh-overhaul/model-pricing.json`）+ 用量弹窗注入预估金额四行（缓存 / 输入 / 输出 / 总量） | 新增 |
@@ -28,11 +28,13 @@ dsh-overhaul/                 ← 仓库根目录即插件包 dsh-overhaul
 ├── index.js                   ← 包根：client.js 发现锚点 + Login Hider 协调器
 ├── client.js                  ← Client 入口：功能 UI + 组件存活探测（每个功能一个 defineFeature 闭包）
 ├── client.float-history.js    ← 包内 chunk：浮窗历史记录页（DSH client-modules 约定 client.<name>.js，与入口同目录）
+├── client.float-settings.js   ← 包内 chunk：浮窗资源监控设置页（组件启用时由 client.js 加载并注册 settings.section）
 ├── features/
 │   ├── skill-manager/         ← host.js（路由）+ locale/ + icon.svg
 │   ├── float-monitor/         ← host.js（Config + 采样循环 + 路由）、env.js（环境档案 + 判定）、sampler.js（编排）、
 │   │                            cpu.js / gpu.js / sensors.js / net.js / battery.js / procstats.js / adb.js（各指标按档案读数）、
-│   │                            history-store.js（分钟桶归档到 storageDomain + 聚合查询）+ locale/ + icon.svg
+│   │                            history-store.js（分钟桶归档到 storageDomain + 聚合查询）、settings.js（设置页的读配置 /
+│   │                            校验写回 configEditor / adb 操作）+ locale/ + icon.svg
 │   ├── login-hider/           ← host.js + sync.js（Host 侧开关协调器）+ locale/ + icon.svg
 │   ├── global-prompt/         ← host.js（AGENTS.md 读写路由；UI 在 client.js 设置页）+ locale/ + icon.svg
 │   └── cost-estimate/         ← host.js（单价 JSON 读写路由；UI 在 client.js 设置页 + 用量弹窗注入）+ locale/ + icon.svg

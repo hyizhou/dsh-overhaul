@@ -1810,7 +1810,7 @@ window.__ModuleLoader__.load({
      *  require.async 按需加载；引用须写成字面量，供 scripts/validate.js 核对。
      *  注意：chunk 的 URL 只带本文件（入口）的 revision 且为长缓存，只改 chunk 时
      *  浏览器不会重新拉取——改完 chunk 要顺手改一下本文件（如版本注释）让 revision 变化。
-     *  chunk 修订：2026-12-29 温度图叠加电池温度线 */
+     *  chunk 修订：2026-12-30 新增设置页 chunk client.float-settings.js */
     let fmHistoryModule = null;
     let fmHistoryLoading = null;
 
@@ -1830,6 +1830,29 @@ window.__ModuleLoader__.load({
           });
       }
       return fmHistoryLoading;
+    }
+
+    /** 「设置 → 浮窗资源监控」页的包内 chunk：client.float-settings.js，组件启用时由
+     *  registerFloatMonitorUI 加载一次后注册 settings.section 与图标。 */
+    const FM_SECTION_ID = 'dsh-overhaul-float-monitor';
+    const FM_SETTINGS_NS = 'floatMonitorSettings';
+    let fmSettingsModule = null;
+    let fmSettingsLoading = null;
+    function fmLoadSettings() {
+      if (fmSettingsModule) return Promise.resolve(fmSettingsModule);
+      if (!fmSettingsLoading) {
+        fmSettingsLoading = Promise.resolve()
+          .then(() => require.async('./client.float-settings.js'))
+          .then((mod) => {
+            fmSettingsModule = mod;
+            return mod;
+          })
+          .catch((error) => {
+            fmSettingsLoading = null; // 允许重试
+            throw error;
+          });
+      }
+      return fmSettingsLoading;
     }
 
     // Single floating window with two shapes (collapsed capsule ↔ expanded card).
@@ -3323,7 +3346,7 @@ window.__ModuleLoader__.load({
 
     // ── float-monitor：注册 + 探测 ───────────────────────────────
 
-    /** 注册浮窗资源监控 UI：词典 + shell.overlay 胶囊浮窗。返回卸载函数。 */
+    /** 注册浮窗资源监控 UI：词典 + shell.overlay 胶囊浮窗 + 「设置 → 浮窗资源监控」页。返回卸载函数。 */
     function registerFloatMonitorUI(ctx) {
       try {
         const NS = 'float-monitor';
@@ -3341,7 +3364,39 @@ window.__ModuleLoader__.load({
             inject: () => ({ t }),
           }, FloatMonitor),
         );
-        return function () { offSlot(); offLocale(); };
+        // 设置页：组件启用时加载 chunk，再注册 settings.section（排在「金额预估」13 与「插件」15 之间）与图标。
+        const offSettings = ctx.effect(() => {
+          let alive = true;
+          const offs = [];
+          void fmLoadSettings()
+            .then((mod) => {
+              if (!alive) return;
+              const ts = ctx.locale.bind(FM_SETTINGS_NS);
+              offs.push(ctx.locale.register(FM_SETTINGS_NS, mod.locale));
+              offs.push(ctx.slots.inject('settings.section', () => ctx.slots.register({
+                name: 'settings.section',
+                id: FM_SECTION_ID,
+                order: 14,
+                locale: FM_SETTINGS_NS,
+                label: () => ts('navTitle'),
+                inject: () => ({ t: ts }),
+              }, mod.Section)));
+              offs.push(ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+                name: 'settings.section.icon',
+                id: FM_SECTION_ID,
+                locale: FM_SETTINGS_NS,
+              }, mod.NavIcon)));
+            })
+            .catch((error) => console.warn('[dsh-overhaul] client.float-settings.js 加载失败:', error));
+          return () => {
+            alive = false;
+            while (offs.length) {
+              const off = offs.pop();
+              try { off(); } catch (error) { console.warn('[dsh-overhaul] float-monitor 设置页卸载失败:', error); }
+            }
+          };
+        }, 'dsh-overhaul: float-monitor settings section');
+        return function () { offSettings(); offSlot(); offLocale(); };
       } catch (error) {
         console.warn('[dsh-overhaul] float-monitor UI 注册失败:', error);
         return null; // null = 未挂载，对账循环下一轮探测会重试

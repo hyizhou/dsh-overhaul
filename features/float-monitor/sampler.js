@@ -7,9 +7,10 @@
  * 常驻流的 1 秒读数。温度（sensors.js）与内存 / 磁盘各平台同一套读法。这里只负责拼装快照与
  * 标注来源。采样节奏、历史落盘与 HTTP 路由见 host.js / history-store.js。
  *
- * createSampler(config) → { sampleOnce, start, stop, ready }
+ * createSampler(config) → { sampleOnce, start, stop, ready, adbStatus, adbConnect }
  *   sampleOnce(): Promise<{ sample }>；start / stop 管理 adb 流的生命周期（无 adb 时为空操作）；
- *   ready: Promise<{ id, label, evidence }>，环境探测结果。
+ *   ready: Promise<{ id, label, evidence }>，环境探测结果；
+ *   adbStatus(): 设置页用的 adb 状态；adbConnect(address): `adb connect` 后立即重连流。
  *
  * 快照字段（可选字段只在有内容时出现）：
  *   t, cpu（% | null）, cpuCores, cpuClusters?（cpuidle 后端且多簇时）, mem, swap?, disk?,
@@ -24,7 +25,7 @@ import * as os from 'node:os';
 import { createCpuSource } from './cpu.js';
 import { createGpuSource } from './gpu.js';
 import { createBatterySource } from './battery.js';
-import { createAdbSource } from './adb.js';
+import { createAdbSource, binExists, adbConnect as runAdbConnect } from './adb.js';
 import { netBytes, summarizeNetDev } from './net.js';
 import { readTemps, summarizeTemps } from './sensors.js';
 import { createLoadEstimator, readLoadavg, readUptimeSec } from './procstats.js';
@@ -315,6 +316,25 @@ export function createSampler(config) {
     /** 停止 adb 流并清理定时器。 */
     stop() {
       void ready.then(() => sources.adb?.stop());
+    },
+    /** { configured: 档案是否含 adb 来源, enabled: 已启用, available: adb 可执行文件存在, state, lastRecordAgeMs }。 */
+    async adbStatus() {
+      const env = await ready;
+      const a = sources.adb;
+      return {
+        configured: env.profile.net.includes('adb'),
+        enabled: !!a,
+        available: a ? a.available : binExists('adb'),
+        state: a ? a.state : 'off',
+        lastRecordAgeMs: a ? a.lastRecordAgeMs : null,
+      };
+    },
+    /** `adb connect <address>`；流已启动时随即重连一次。返回 adb 的 { ok, output }。 */
+    async adbConnect(address) {
+      await ready;
+      const r = await runAdbConnect('adb', address);
+      if (r.ok && sources.adb) await sources.adb.restart();
+      return r;
     },
   };
 }

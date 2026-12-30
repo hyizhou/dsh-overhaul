@@ -51,6 +51,7 @@
     "index.js",
     "client.js",
     "client.float-history.js",
+    "client.float-settings.js",
     "features",
     "cordis.patch.yml",
     "locale/*.json",

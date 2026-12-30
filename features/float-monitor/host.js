@@ -9,6 +9,10 @@
  *   GET  /api/float-monitor/history?from&to&step  匿名。历史序列（与快照同一类资源读数），
  *                                              from/to 为 epoch ms，step 为聚合窗口秒数（≥60）
  *   POST /api/float-monitor/history/clear      登录态。清空全部历史记录
+ *   GET  /api/float-monitor/settings           登录态。当前配置 + 环境 / adb 状态（设置页）
+ *   POST /api/float-monitor/settings           登录态。校验后经 configEditor 写回本行 Config（见 settings.js）
+ *   POST /api/float-monitor/adb/connect        登录态。adb connect { address? }，随即重连流
+ *   POST /api/float-monitor/adb/pair           登录态。adb pair { address, code }
  *
  * 无 webServer（headless profile）时不注册路由；无 storageDomain 时历史不落盘、查询返回空，
  * 实时快照不受影响。
@@ -16,11 +20,15 @@
 
 import { createSampler } from './sampler.js';
 import { createHistoryStore } from './history-store.js';
+import { createSettingsService, readJson, SettingsError } from './settings.js';
 import { ENVIRONMENT_IDS } from './env.js';
 
 const API_PATH = '/api/float-monitor/snapshot';
 const HISTORY_PATH = '/api/float-monitor/history';
 const CLEAR_PATH = '/api/float-monitor/history/clear';
+const SETTINGS_PATH = '/api/float-monitor/settings';
+const ADB_CONNECT_PATH = '/api/float-monitor/adb/connect';
+const ADB_PAIR_PATH = '/api/float-monitor/adb/pair';
 /** 查询窗口上限，防止 step 过小、范围过大把序列撑爆。 */
 const MAX_POINTS = 2000;
 const MIN_STEP_SEC = 60;
@@ -171,6 +179,12 @@ export function apply(ctx, config) {
     },
     retentionDays: config.historyRetentionDays,
   });
+  const settings = createSettingsService({
+    ctx,
+    config,
+    sampler,
+    validate: (candidate) => Config['~standard'].validate(candidate),
+  });
 
   const tick = async () => {
     try {
@@ -248,6 +262,26 @@ export function apply(ctx, config) {
         sendJson(response, 200, { ok: true, deleted });
       })().catch((error) => sendJson(response, 500, { ok: false, error: String(error?.message ?? error) }));
     }, 'dsh-overhaul/float-monitor: history clear route');
+
+    // 设置页：读当前配置 / 环境探测 / adb 状态；写回经 configEditor，组件随后重启。
+    // 错误统一按 SettingsError 的 status 回，其它异常 500。
+    const settingsRoute = (path, label, run) =>
+      route(path, {}, (request, response) => {
+        (async () => {
+          if (request.method !== 'POST' && request.method !== 'GET') return sendJson(response, 405, { ok: false });
+          const body = request.method === 'POST' ? await readJson(request) : {};
+          const data = await run(body);
+          sendJson(response, 200, { ok: true, ...data });
+        })().catch((error) => {
+          const status = error instanceof SettingsError ? error.status : 500;
+          sendJson(response, status, { ok: false, error: String(error?.message ?? error), issues: error?.issues });
+        });
+      }, label);
+
+    settingsRoute(SETTINGS_PATH, 'dsh-overhaul/float-monitor: settings route', (body) =>
+      (Object.keys(body).length ? settings.update(body) : settings.read()));
+    settingsRoute(ADB_CONNECT_PATH, 'dsh-overhaul/float-monitor: adb connect route', (body) => settings.adbConnect(body.address));
+    settingsRoute(ADB_PAIR_PATH, 'dsh-overhaul/float-monitor: adb pair route', (body) => settings.adbPair(body.address, body.code));
   });
 }
 

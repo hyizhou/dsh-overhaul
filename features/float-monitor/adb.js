@@ -11,7 +11,9 @@
  * available 为 false，采样器退回现有的 sysfs / cpuidle / termux-api 路径；非 Android 上没有
  * adb，本模块等于不存在。
  *
- * createAdbSource({ address, bin }) → { available, state, start(), stop(), get() }
+ * 设置页用到的 adb 子命令封装：adbDevices / adbConnect / adbPair（各起一次进程，不在采样路径上）。
+ *
+ * createAdbSource({ address, bin }) → { available, state, lastRecordAgeMs, start(), stop(), restart(), get() }
  *   get() → 最近 5 秒内的记录 { t, load, netText, battery, gpu } | null
  *     battery: { percent, status, temperature, powerW, battW, chargerW, healthPct, plugged }
  *              powerW 为整机功耗的估计：放电 = 电池功率；充电 = 充电器输入 − 充入电池
@@ -146,7 +148,7 @@ export function mapGpu(kv) {
 }
 
 /** 可执行文件是否存在（PATH 里的命令也算）。 */
-async function binExists(bin) {
+export async function binExists(bin) {
   if (bin.includes('/')) {
     try {
       await access(bin);
@@ -159,6 +161,33 @@ async function binExists(bin) {
     execFile('/bin/sh', ['-c', `command -v ${JSON.stringify(bin)}`], (error) => resolve(!error));
   });
 }
+
+/** 跑一条 adb 子命令 → { ok, output }；超时或非零退出都算失败，stderr 并入 output。 */
+function adbRun(bin, args, timeoutMs = 10_000) {
+  return new Promise((resolve) => {
+    execFile(bin, args, { timeout: timeoutMs }, (error, stdout, stderr) => {
+      const output = `${stdout ?? ''}${stderr ? `\n${stderr}` : ''}`.trim();
+      resolve({ ok: !error, output: error && !output ? String(error.message) : output });
+    });
+  });
+}
+
+/** `adb devices` → [{ serial, state }]；adb 不在或失败 → []。 */
+export async function adbDevices(bin = 'adb') {
+  const r = await adbRun(bin, ['devices']);
+  if (!r.ok) return [];
+  return r.output
+    .split('\n')
+    .slice(1)
+    .map((line) => line.trim().split(/\s+/))
+    .filter((parts) => parts.length >= 2)
+    .map(([serial, state]) => ({ serial, state }));
+}
+
+/** `adb connect host:port`（无线调试的连接端口）。 */
+export const adbConnect = (bin, address) => adbRun(bin, ['connect', address]);
+/** `adb pair host:port code`（配对码一分钟内有效；配对端口与连接端口不同）。 */
+export const adbPair = (bin, address, code) => adbRun(bin, ['pair', address, code], 20_000);
 
 /**
  * 建数据源。bin 缺省为 PATH 里的 adb；address 非空时每次连接前先 `adb connect <address>`。
@@ -279,6 +308,10 @@ export function createAdbSource(opts = {}) {
     get state() {
       return state;
     },
+    /** 最近一条记录距今的毫秒数；从未收到 → null。 */
+    get lastRecordAgeMs() {
+      return lastTickAt ? Date.now() - lastTickAt : null;
+    },
     /** 最近 TICK_TIMEOUT_MS 内的记录；流没起来或过期 → null。 */
     get() {
       if (!latest || Date.now() - latest.t > TICK_TIMEOUT_MS) return null;
@@ -299,7 +332,14 @@ export function createAdbSource(opts = {}) {
       watchdog = null;
       teardown();
       latest = null;
+      lastTickAt = 0;
       state = 'idle';
+    },
+    /** 已启动的流停掉再起一次（设置页「连接」后立即重连，不等退避）。 */
+    async restart() {
+      if (stopped) return false;
+      this.stop();
+      return this.start();
     },
   };
 }
